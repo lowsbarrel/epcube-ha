@@ -12,7 +12,7 @@ from .device import (
 from .energy import EnergySeries, EnergyTotals, SeriesPoint, SeriesReading
 from .live import LiveSnapshot
 from .mode import ModeConfig, TouWindow
-from .requests import SwitchModeRequest
+from .requests import SwitchModeRequest, TouSchedule
 
 __all__ = [
     "Account",
@@ -30,6 +30,7 @@ __all__ = [
     "SeriesPoint",
     "SeriesReading",
     "SwitchModeRequest",
+    "TouSchedule",
     "TouWindow",
     "Warranty",
 ]

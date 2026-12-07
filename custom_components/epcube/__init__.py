@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-from homeassistant.core import HomeAssistant
+from typing import TYPE_CHECKING
 
 from .const import DOMAIN, PLATFORMS
 from .coordinator import EpCubeConfigEntry, EpCubeCoordinator
 from .services import async_register_services, async_unregister_services
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: EpCubeConfigEntry) -> bool:

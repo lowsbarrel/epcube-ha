@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, override
+from typing import TYPE_CHECKING, Any, override
 
-import voluptuous as vol
+import probatio
 from homeassistant.config_entries import (
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlow,
 )
+from homeassistant.const import CONF_TOKEN
 from homeassistant.core import callback
 from homeassistant.helpers.httpx_client import get_async_client
 from homeassistant.helpers.selector import (
@@ -40,7 +41,6 @@ from .const import (
     CONF_SCAN_INTERVAL,
     CONF_SN,
     CONF_STATISTICS_INTERVAL,
-    CONF_TOKEN,
     DEFAULT_ENABLE_SERIES,
     DEFAULT_ENABLE_STATISTICS,
     DEFAULT_SCAN_INTERVAL,
@@ -51,7 +51,9 @@ from .const import (
     MIN_SCAN_INTERVAL,
     MIN_STATISTICS_INTERVAL,
 )
-from .coordinator import EpCubeConfigEntry
+
+if TYPE_CHECKING:
+    from .coordinator import EpCubeConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -64,27 +66,31 @@ REGION_SELECTOR = SelectSelector(
     )
 )
 
-STEP_TOKEN_SCHEMA = vol.Schema(
+STEP_TOKEN_SCHEMA = probatio.Schema(
     {
-        vol.Required(CONF_REGION, default=Region.EU.value.lower()): REGION_SELECTOR,
-        vol.Required(CONF_TOKEN): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
+        probatio.Required(CONF_REGION, default=Region.EU.value.lower()): REGION_SELECTOR,
+        probatio.Required(CONF_TOKEN): TextSelector(
+            TextSelectorConfig(type=TextSelectorType.PASSWORD)
+        ),
     }
 )
 
-STEP_CREDENTIALS_SCHEMA = vol.Schema(
+STEP_CREDENTIALS_SCHEMA = probatio.Schema(
     {
-        vol.Required(CONF_REGION, default=Region.EU.value.lower()): REGION_SELECTOR,
-        vol.Required("email"): TextSelector(TextSelectorConfig(type=TextSelectorType.EMAIL)),
-        vol.Required("password"): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
+        probatio.Required(CONF_REGION, default=Region.EU.value.lower()): REGION_SELECTOR,
+        probatio.Required("email"): TextSelector(TextSelectorConfig(type=TextSelectorType.EMAIL)),
+        probatio.Required("password"): TextSelector(
+            TextSelectorConfig(type=TextSelectorType.PASSWORD)
+        ),
     }
 )
 
 
 def _login_available() -> bool:
     try:
-        import cv2  # noqa: F401
-        from Crypto.Cipher import AES  # noqa: F401
-        from PIL import Image  # noqa: F401
+        import cv2  # noqa: F401, PLC0415
+        from Crypto.Cipher import AES  # noqa: F401, PLC0415
+        from PIL import Image  # noqa: F401, PLC0415
     except ImportError:
         return False
     return True
@@ -133,7 +139,7 @@ class EpCubeConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="credentials", data_schema=STEP_CREDENTIALS_SCHEMA, errors=errors
         )
 
-    async def async_step_reauth(self, entry_data: dict[str, Any]) -> ConfigFlowResult:
+    async def async_step_reauth(self, entry_data: dict[str, Any]) -> ConfigFlowResult:  # noqa: ARG002
         return await self.async_step_reauth_confirm()
 
     async def async_step_reauth_confirm(
@@ -158,9 +164,9 @@ class EpCubeConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_update_reload_and_abort(entry, data_updates={CONF_TOKEN: token})
         return self.async_show_form(
             step_id="reauth_confirm",
-            data_schema=vol.Schema(
+            data_schema=probatio.Schema(
                 {
-                    vol.Required(CONF_TOKEN): TextSelector(
+                    probatio.Required(CONF_TOKEN): TextSelector(
                         TextSelectorConfig(type=TextSelectorType.PASSWORD)
                     )
                 }
@@ -217,9 +223,9 @@ class EpCubeOptionsFlow(OptionsFlow):
         options = self.config_entry.options
         return self.async_show_form(
             step_id="init",
-            data_schema=vol.Schema(
+            data_schema=probatio.Schema(
                 {
-                    vol.Required(
+                    probatio.Required(
                         CONF_SCAN_INTERVAL,
                         default=options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
                     ): NumberSelector(
@@ -231,7 +237,7 @@ class EpCubeOptionsFlow(OptionsFlow):
                             mode=NumberSelectorMode.BOX,
                         )
                     ),
-                    vol.Required(
+                    probatio.Required(
                         CONF_STATISTICS_INTERVAL,
                         default=options.get(CONF_STATISTICS_INTERVAL, DEFAULT_STATISTICS_INTERVAL),
                     ): NumberSelector(
@@ -243,11 +249,11 @@ class EpCubeOptionsFlow(OptionsFlow):
                             mode=NumberSelectorMode.BOX,
                         )
                     ),
-                    vol.Required(
+                    probatio.Required(
                         CONF_ENABLE_SERIES,
                         default=options.get(CONF_ENABLE_SERIES, DEFAULT_ENABLE_SERIES),
                     ): BooleanSelector(),
-                    vol.Required(
+                    probatio.Required(
                         CONF_ENABLE_STATISTICS,
                         default=options.get(CONF_ENABLE_STATISTICS, DEFAULT_ENABLE_STATISTICS),
                     ): BooleanSelector(),

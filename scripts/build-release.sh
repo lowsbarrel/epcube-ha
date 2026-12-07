@@ -34,7 +34,7 @@ for f in "$STAGE"/epcube/*.py; do
 	rm -f "$f.bak"
 done
 
-if grep -rn '^\s*from epcube_api' "$STAGE/epcube"/*.py; then
+if grep -rn '^\s*from epcube_api' "$STAGE/epcube"/*.py "$STAGE/epcube/epcube_api"; then
 	echo "FAIL: an absolute epcube_api import survived the rewrite" >&2
 	exit 1
 fi

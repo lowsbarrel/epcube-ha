@@ -1,22 +1,25 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import IntEnum
 from typing import Annotated, Any
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict
 from pydantic.alias_generators import to_camel
 
+type JSON = dict[str, JSON] | list[JSON] | str | int | float | bool | None
+
 _EMPTY = {None, "", "null", "NULL", "-"}
+_EPOCH_MILLIS_THRESHOLD = 1e11
 
 
-def _blank_to_none(value: Any) -> Any:
+def _blank_to_none(value: object) -> object:
     if isinstance(value, str) and value.strip() in _EMPTY:
         return None
     return value
 
 
-def _to_float(value: Any) -> Any:
+def _to_float(value: object) -> float | None:
     value = _blank_to_none(value)
     if value is None or isinstance(value, (int, float)):
         return value
@@ -36,12 +39,12 @@ def _to_float(value: Any) -> Any:
     return None
 
 
-def _to_int(value: Any) -> Any:
+def _to_int(value: object) -> int | None:
     result = _to_float(value)
     return None if result is None else int(result)
 
 
-def _to_bool(value: Any) -> Any:
+def _to_bool(value: object) -> bool | None:
     value = _blank_to_none(value)
     if value is None or isinstance(value, bool):
         return value
@@ -64,25 +67,25 @@ _DATETIME_FORMATS = (
 )
 
 
-def _to_datetime(value: Any) -> Any:
+def _to_datetime(value: object) -> datetime | None:
     value = _blank_to_none(value)
     if value is None or isinstance(value, datetime):
         return value
     if isinstance(value, (int, float)):
-        # epoch seconds or milliseconds
-        seconds = value / 1000 if value > 1e11 else value
-        return datetime.fromtimestamp(seconds)
+        seconds = value / 1000 if value > _EPOCH_MILLIS_THRESHOLD else value
+        return datetime.fromtimestamp(seconds, UTC).astimezone().replace(tzinfo=None)
     if isinstance(value, str):
         text = value.strip()
         for fmt in _DATETIME_FORMATS:
             try:
-                return datetime.strptime(text, fmt)
+                # API timestamps carry no zone; it depends on the field, so stay naive
+                return datetime.strptime(text, fmt)  # noqa: DTZ007
             except ValueError:
                 continue
     return None
 
 
-def _to_str(value: Any) -> Any:
+def _to_str(value: object) -> str | None:
     value = _blank_to_none(value)
     if value is None or isinstance(value, str):
         return value
@@ -93,7 +96,7 @@ def _to_str(value: Any) -> Any:
     return None
 
 
-def _to_str_list(value: Any) -> list[str]:
+def _to_str_list(value: object) -> list[str]:
     value = _blank_to_none(value)
     if isinstance(value, (list, tuple)):
         return [text for text in map(_to_str, value) if text is not None]

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Self, override
+from typing import Self, override
 
 from pydantic import Field, field_validator
 
@@ -98,7 +98,7 @@ class ModeConfig(EpCubeModel):
         mode="before",
     )
     @classmethod
-    def _default_empty(cls, value: Any) -> Any:
+    def _default_empty(cls, value: object) -> object:
         return value if value is not None else list[str]()
 
     @property

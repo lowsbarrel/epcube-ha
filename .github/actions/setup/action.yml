@@ -1,0 +1,17 @@
+name: Setup
+description: mise toolchain (python, uv, lefthook) and cached uv dependencies
+
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
+      with:
+        install: true
+        cache: true
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: ~/.cache/uv
+        key: deps-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+        restore-keys: deps-${{ runner.os }}-
+    - run: uv sync --locked --all-extras
+      shell: bash

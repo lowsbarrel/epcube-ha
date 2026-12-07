@@ -3,16 +3,20 @@ from __future__ import annotations
 import io
 import json
 import sys
-from pathlib import Path
-from typing import Any
+from functools import partial
+from typing import TYPE_CHECKING, Never
 
-import httpx
+import httpx2
 import pytest
 
 from epcube_api import cli
 from epcube_api.client import EpCubeAsyncClient
 
 from .conftest import SN, Recorder
+from .test_auth import Login
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @pytest.fixture(autouse=True)
@@ -32,10 +36,8 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.fixture
 def wired(monkeypatch: pytest.MonkeyPatch, recorder: Recorder) -> Recorder:
-    def factory(**kwargs: Any):
-        kwargs["http_client"] = httpx.AsyncClient(transport=httpx.MockTransport(recorder.handler))
-        return EpCubeAsyncClient(**kwargs)
-
+    http_client = httpx2.AsyncClient(transport=httpx2.MockTransport(recorder.handler))
+    factory = partial(EpCubeAsyncClient, http_client=http_client)
     monkeypatch.setattr(cli, "EpCubeAsyncClient", factory)
     return recorder
 
@@ -44,18 +46,9 @@ def run(*argv: str) -> int:
     return cli.main(list(argv))
 
 
-def test_load_env_parses_and_ignores_noise(isolated_env: Path):
+def test_load_env_parses_and_ignores_noise(isolated_env: Path) -> None:
     isolated_env.write_text(
-        "\n".join(
-            [
-                "# a comment",
-                "",
-                'EPCUBE_TOKEN="quoted"',
-                "EPCUBE_REGION=EU",
-                "not a pair",
-                "EPCUBE_SN='single'",
-            ]
-        ),
+        "# a comment\n\nEPCUBE_TOKEN=\"quoted\"\nEPCUBE_REGION=EU\nnot a pair\nEPCUBE_SN='single'",
         encoding="utf-8",
     )
     values = cli.load_env()
@@ -66,11 +59,11 @@ def test_load_env_parses_and_ignores_noise(isolated_env: Path):
     }
 
 
-def test_load_env_without_a_file():
+def test_load_env_without_a_file() -> None:
     assert cli.load_env() == {}
 
 
-def test_setting_precedence(monkeypatch: pytest.MonkeyPatch):
+def test_setting_precedence(monkeypatch: pytest.MonkeyPatch) -> None:
     env = {"KEY": "from-dotenv"}
     assert cli.setting("KEY", "from-cli", env) == "from-cli"
     assert cli.setting("KEY", None, env) == "from-dotenv"
@@ -79,7 +72,7 @@ def test_setting_precedence(monkeypatch: pytest.MonkeyPatch):
     assert cli.setting("MISSING", None, {}, "fallback") == "fallback"
 
 
-def test_save_token_replaces_only_the_token_line(isolated_env: Path):
+def test_save_token_replaces_only_the_token_line(isolated_env: Path) -> None:
     isolated_env.write_text("EPCUBE_REGION=EU\nEPCUBE_TOKEN=old\nEPCUBE_SN=123\n", encoding="utf-8")
     cli.save_token("new")
     written = isolated_env.read_text(encoding="utf-8")
@@ -89,12 +82,13 @@ def test_save_token_replaces_only_the_token_line(isolated_env: Path):
     assert "EPCUBE_SN=123" in written
 
 
-def test_save_token_creates_the_file(isolated_env: Path):
+def test_save_token_creates_the_file(isolated_env: Path) -> None:
     cli.save_token("fresh")
     assert 'EPCUBE_TOKEN="fresh"' in isolated_env.read_text(encoding="utf-8")
 
 
-def test_status(wired: Recorder, capsys: pytest.CaptureFixture[str]):
+@pytest.mark.usefixtures("wired")
+def test_status(capsys: pytest.CaptureFixture[str]) -> None:
     assert run("--token", "t", "--sn", SN, "status") == 0
     out = capsys.readouterr().out
     assert "EP Cube" in out
@@ -104,9 +98,8 @@ def test_status(wired: Recorder, capsys: pytest.CaptureFixture[str]):
     assert "outages logged" in out
 
 
-def test_status_reports_the_solar_source_consistently(
-    wired: Recorder, capsys: pytest.CaptureFixture[str]
-):
+@pytest.mark.usefixtures("wired")
+def test_status_reports_the_solar_source_consistently(capsys: pytest.CaptureFixture[str]) -> None:
     assert run("--token", "t", "--sn", SN, "status") == 0
     out = capsys.readouterr().out
     summary = next(line for line in out.splitlines() if "SoC" in line)
@@ -116,14 +109,16 @@ def test_status_reports_the_solar_source_consistently(
     assert "(series)" in detail
 
 
-def test_status_as_json(wired: Recorder, capsys: pytest.CaptureFixture[str]):
+@pytest.mark.usefixtures("wired")
+def test_status_as_json(capsys: pytest.CaptureFixture[str]) -> None:
     assert run("--token", "t", "--sn", SN, "--json", "status") == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["dev_id"]
     assert payload["live"]["battery_soc"] == 86
 
 
-def test_status_without_the_series(wired: Recorder, capsys: pytest.CaptureFixture[str]):
+@pytest.mark.usefixtures("wired")
+def test_status_without_the_series(capsys: pytest.CaptureFixture[str]) -> None:
     assert run("--token", "t", "--sn", SN, "status", "--no-series") == 0
     out = capsys.readouterr().out
     assert "(derived)" in out
@@ -131,50 +126,48 @@ def test_status_without_the_series(wired: Recorder, capsys: pytest.CaptureFixtur
 
 def test_status_reports_degraded_sections(
     monkeypatch: pytest.MonkeyPatch, recorder: Recorder, capsys: pytest.CaptureFixture[str]
-):
-    recorder.overrides["device/netWorkInfo"] = httpx.Response(500, json={"message": "no"})
+) -> None:
+    recorder.overrides["device/netWorkInfo"] = httpx2.Response(500, json={"message": "no"})
 
-    def factory(**kwargs: Any):
-        kwargs["http_client"] = httpx.AsyncClient(transport=httpx.MockTransport(recorder.handler))
-        kwargs["max_attempts"] = 1
-        return EpCubeAsyncClient(**kwargs)
-
+    http_client = httpx2.AsyncClient(transport=httpx2.MockTransport(recorder.handler))
+    factory = partial(EpCubeAsyncClient, http_client=http_client, max_attempts=1)
     monkeypatch.setattr(cli, "EpCubeAsyncClient", factory)
     assert run("--token", "t", "--sn", SN, "status") == 0
     assert "degraded sections" in capsys.readouterr().out
 
 
-def test_series(wired: Recorder, capsys: pytest.CaptureFixture[str]):
+@pytest.mark.usefixtures("wired")
+def test_series(capsys: pytest.CaptureFixture[str]) -> None:
     assert run("--token", "t", "--sn", SN, "series") == 0
     out = capsys.readouterr().out
     assert "day series" in out
     assert "five minutes" in out
 
 
-def test_series_with_an_explicit_date_and_scope(
-    wired: Recorder, capsys: pytest.CaptureFixture[str]
-):
+@pytest.mark.usefixtures("wired")
+def test_series_with_an_explicit_date_and_scope(capsys: pytest.CaptureFixture[str]) -> None:
     assert (
         run("--token", "t", "--sn", SN, "series", "--scope", "month", "--date", "2026-09-02") == 0
     )
     assert "month series" in capsys.readouterr().out
 
 
-def test_series_as_json(wired: Recorder, capsys: pytest.CaptureFixture[str]):
+@pytest.mark.usefixtures("wired")
+def test_series_as_json(capsys: pytest.CaptureFixture[str]) -> None:
     assert run("--token", "t", "--sn", SN, "--json", "series") == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["scope"] == 1
     assert payload["points"]
 
 
-def test_series_with_a_non_watt_field_draws_no_bars(
-    wired: Recorder, capsys: pytest.CaptureFixture[str]
-):
+@pytest.mark.usefixtures("wired")
+def test_series_with_a_non_watt_field_draws_no_bars(capsys: pytest.CaptureFixture[str]) -> None:
     assert run("--token", "t", "--sn", SN, "series", "--field", "battery_soc") == 0
     assert "█" not in capsys.readouterr().out
 
 
-def test_pv(wired: Recorder, capsys: pytest.CaptureFixture[str]):
+@pytest.mark.usefixtures("wired")
+def test_pv(capsys: pytest.CaptureFixture[str]) -> None:
     assert run("--token", "t", "--sn", SN, "pv") == 0
     out = capsys.readouterr().out
     assert "PV1 (active)" in out
@@ -182,22 +175,25 @@ def test_pv(wired: Recorder, capsys: pytest.CaptureFixture[str]):
     assert "total" in out
 
 
-def test_pv_as_json(wired: Recorder, capsys: pytest.CaptureFixture[str]):
+@pytest.mark.usefixtures("wired")
+def test_pv_as_json(capsys: pytest.CaptureFixture[str]) -> None:
     assert run("--token", "t", "--sn", SN, "--json", "pv") == 0
     assert len(json.loads(capsys.readouterr().out)["strings"]) == 4
 
 
-def test_probe_success(wired: Recorder, capsys: pytest.CaptureFixture[str]):
+@pytest.mark.usefixtures("wired")
+def test_probe_success(capsys: pytest.CaptureFixture[str]) -> None:
     assert run("--token", "t", "probe", "device/netWorkInfo", "--param", "devId=1234") == 0
     assert "OK" in capsys.readouterr().out
 
 
-def test_probe_failure_exits_nonzero(wired: Recorder, capsys: pytest.CaptureFixture[str]):
+@pytest.mark.usefixtures("wired")
+def test_probe_failure_exits_nonzero(capsys: pytest.CaptureFixture[str]) -> None:
     assert run("--token", "t", "probe", "device/nope") == 1
     assert "FAIL" in capsys.readouterr().out
 
 
-def test_routes_lists_the_surface(capsys: pytest.CaptureFixture[str]):
+def test_routes_lists_the_surface(capsys: pytest.CaptureFixture[str]) -> None:
     assert run("routes") == 0
     out = capsys.readouterr().out
     assert "routes discovered in the app" in out
@@ -205,29 +201,25 @@ def test_routes_lists_the_surface(capsys: pytest.CaptureFixture[str]):
     assert "client.device.home_info" in out
 
 
-def test_routes_can_filter(capsys: pytest.CaptureFixture[str]):
+def test_routes_can_filter(capsys: pytest.CaptureFixture[str]) -> None:
     assert run("routes", "--group", "vpp", "--wrapped") == 0
     out = capsys.readouterr().out
     assert "vpp/" in out
     assert "device/homeDeviceInfo" not in out
 
 
-def test_login_without_credentials(capsys: pytest.CaptureFixture[str]):
+def test_login_without_credentials(capsys: pytest.CaptureFixture[str]) -> None:
     assert run("login") == 1
     assert "need an email and password" in capsys.readouterr().out
 
 
 def test_login_saves_the_token(
     monkeypatch: pytest.MonkeyPatch, isolated_env: Path, capsys: pytest.CaptureFixture[str]
-):
-    from .test_auth import Login
-
+) -> None:
     script = Login()
 
-    def factory(**kwargs: Any):
-        kwargs["http_client"] = httpx.AsyncClient(transport=httpx.MockTransport(script.handler))
-        return EpCubeAsyncClient(**kwargs)
-
+    http_client = httpx2.AsyncClient(transport=httpx2.MockTransport(script.handler))
+    factory = partial(EpCubeAsyncClient, http_client=http_client)
     monkeypatch.setattr(cli, "EpCubeAsyncClient", factory)
     assert run("login", "--email", "a@b.c", "--password", "pw", "--save") == 0
     out = capsys.readouterr().out
@@ -238,15 +230,11 @@ def test_login_saves_the_token(
 
 def test_login_prints_the_token_when_not_saving(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-):
-    from .test_auth import Login
-
+) -> None:
     script = Login()
 
-    def factory(**kwargs: Any):
-        kwargs["http_client"] = httpx.AsyncClient(transport=httpx.MockTransport(script.handler))
-        return EpCubeAsyncClient(**kwargs)
-
+    http_client = httpx2.AsyncClient(transport=httpx2.MockTransport(script.handler))
+    factory = partial(EpCubeAsyncClient, http_client=http_client)
     monkeypatch.setattr(cli, "EpCubeAsyncClient", factory)
     assert run("login", "--email", "a@b.c", "--password", "pw") == 0
     assert "issued-token" in capsys.readouterr().out
@@ -254,27 +242,25 @@ def test_login_prints_the_token_when_not_saving(
 
 def test_an_api_error_becomes_exit_1(
     monkeypatch: pytest.MonkeyPatch, recorder: Recorder, capsys: pytest.CaptureFixture[str]
-):
-    recorder.overrides["user/user/base"] = httpx.Response(401, json={"message": "stale"})
+) -> None:
+    recorder.overrides["user/user/base"] = httpx2.Response(401, json={"message": "stale"})
 
-    def factory(**kwargs: Any):
-        kwargs["http_client"] = httpx.AsyncClient(transport=httpx.MockTransport(recorder.handler))
-        return EpCubeAsyncClient(**kwargs)
-
+    http_client = httpx2.AsyncClient(transport=httpx2.MockTransport(recorder.handler))
+    factory = partial(EpCubeAsyncClient, http_client=http_client)
     monkeypatch.setattr(cli, "EpCubeAsyncClient", factory)
     assert run("--token", "stale", "status") == 1
     assert "error:" in capsys.readouterr().out
 
 
-def test_an_interrupt_becomes_exit_130(monkeypatch: pytest.MonkeyPatch):
-    def boom(argv: list[str] | None = None):
+def test_an_interrupt_becomes_exit_130(monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(_argv: list[str] | None = None) -> Never:
         raise KeyboardInterrupt
 
     monkeypatch.setattr(cli, "load_env", boom)
     assert cli.main(["routes"]) == 130
 
 
-def test_output_is_utf8_even_on_a_windows_pipe(monkeypatch: pytest.MonkeyPatch):
+def test_output_is_utf8_even_on_a_windows_pipe(monkeypatch: pytest.MonkeyPatch) -> None:
     pipe = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
     monkeypatch.setattr(sys, "stdout", pipe)
     assert cli.main(["routes"]) == 0
@@ -283,37 +269,37 @@ def test_output_is_utf8_even_on_a_windows_pipe(monkeypatch: pytest.MonkeyPatch):
     assert "·" in pipe.buffer.getvalue().decode("utf-8")
 
 
-def test_a_stream_without_reconfigure_is_left_alone(monkeypatch: pytest.MonkeyPatch):
+def test_a_stream_without_reconfigure_is_left_alone(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "stdout", io.StringIO())
     assert cli.main(["routes"]) == 0
 
 
-def test_no_command_is_a_usage_error():
+def test_no_command_is_a_usage_error() -> None:
     with pytest.raises(SystemExit):
         cli.main([])
 
 
 def test_a_bad_region_becomes_exit_1(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-):
+) -> None:
     monkeypatch.setenv("EPCUBE_REGION", "MARS")
     assert run("--token", "t", "status") == 1
     assert "unknown region" in capsys.readouterr().out
 
 
-def test_a_malformed_param_becomes_exit_1(capsys: pytest.CaptureFixture[str]):
+def test_a_malformed_param_becomes_exit_1(capsys: pytest.CaptureFixture[str]) -> None:
     assert run("--token", "t", "probe", "device/x", "--param", "devId") == 1
     assert "error:" in capsys.readouterr().out
 
 
-def test_a_bad_date_is_a_usage_error():
+def test_a_bad_date_is_a_usage_error() -> None:
     with pytest.raises(SystemExit):
         run("--token", "t", "series", "--date", "2026-13-01")
 
 
 def test_status_with_every_optional_section_missing(
     monkeypatch: pytest.MonkeyPatch, recorder: Recorder, capsys: pytest.CaptureFixture[str]
-):
+) -> None:
     for route in (
         "device/getSwitchMode",
         "device/userDeviceInfo",
@@ -324,16 +310,13 @@ def test_status_with_every_optional_section_missing(
         "device/deviceList",
         "device/queryDataGraphV2",
     ):
-        recorder.overrides[route] = httpx.Response(500, json={"message": "down"})
-    recorder.overrides["device/homeDeviceInfo"] = httpx.Response(
+        recorder.overrides[route] = httpx2.Response(500, json={"message": "down"})
+    recorder.overrides["device/homeDeviceInfo"] = httpx2.Response(
         200, json={"status": 200, "data": {"devId": "1234"}}
     )
 
-    def factory(**kwargs: Any):
-        kwargs["http_client"] = httpx.AsyncClient(transport=httpx.MockTransport(recorder.handler))
-        kwargs["max_attempts"] = 1
-        return EpCubeAsyncClient(**kwargs)
-
+    http_client = httpx2.AsyncClient(transport=httpx2.MockTransport(recorder.handler))
+    factory = partial(EpCubeAsyncClient, http_client=http_client, max_attempts=1)
     monkeypatch.setattr(cli, "EpCubeAsyncClient", factory)
     assert run("--token", "t", "--sn", SN, "status") == 0
 

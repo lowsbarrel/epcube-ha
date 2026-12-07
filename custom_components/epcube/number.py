@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import override
+from typing import TYPE_CHECKING, override
 
 from homeassistant.components.number import (
     NumberDeviceClass,
@@ -11,13 +11,16 @@ from homeassistant.components.number import (
     NumberMode,
 )
 from homeassistant.const import PERCENTAGE, EntityCategory
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from epcube_api import ModeConfig
 
-from .coordinator import EpCubeConfigEntry, EpCubeCoordinator
 from .entity import EpCubeEntity
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.entity_platform import AddEntitiesCallback
+
+    from .coordinator import EpCubeConfigEntry, EpCubeCoordinator
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -58,7 +61,7 @@ NUMBERS: tuple[EpCubeNumberDescription, ...] = (
 
 
 async def async_setup_entry(
-    hass: HomeAssistant,
+    _hass: HomeAssistant,
     entry: EpCubeConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:

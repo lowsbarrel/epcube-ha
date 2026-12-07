@@ -6,15 +6,19 @@ import inspect
 import json
 import os
 import sys
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 
+from .auth import async_login
 from .client import EpCubeAsyncClient
 from .const import Region, Scope
 from .exceptions import EpCubeError
 from .registry import Verified, by_group, coverage
 from .transport import redact
+
+if TYPE_CHECKING:
+    from .models.snapshot import Snapshot
 
 ENV_FILE = Path(".env")
 
@@ -23,8 +27,8 @@ def load_env() -> dict[str, str]:
     if not ENV_FILE.is_file():
         return {}
     values: dict[str, str] = {}
-    for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
+    for raw in ENV_FILE.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, _, value = line.partition("=")
@@ -56,16 +60,39 @@ def build_client(args: argparse.Namespace, env: dict[str, str]) -> EpCubeAsyncCl
     )
 
 
-def emit(value: Any) -> None:
+def emit(value: object) -> None:
     print(json.dumps(value, indent=2, ensure_ascii=False, default=str))
 
 
-def row(label: str, value: Any) -> None:
+def row(label: str, value: object) -> None:
     print(f"  {label:<30} {value}")
 
 
-def dump(model: Any) -> Any:
+def dump(model: object) -> object:
     return model.model_dump(mode="json") if hasattr(model, "model_dump") else model
+
+
+def print_details(snap: Snapshot) -> None:
+    if snap.detail:
+        row("model", snap.detail.model_type)
+    if snap.pv and snap.pv.active:
+        for string in snap.pv.active:
+            row(
+                f"pv string {string.index}",
+                f"{string.voltage} V  {string.current} A  {string.power_w:.0f} W",
+            )
+    if snap.network:
+        row("wifi", f"{snap.network.wifi_name}  (level {snap.network.signal_level})")
+    if snap.today:
+        row("today", f"solar {snap.today.solar_electricity} kWh")
+    if snap.outages:
+        row("outages logged", len(snap.outages))
+        for event in snap.outages[:3]:
+            row("  ", f"{event.start_time} → {event.end_time} ({event.duration})")
+    if snap.errors:
+        print("\n  degraded sections:")
+        for name, error in snap.errors.items():
+            row(f"  {name}", error[:70])
 
 
 async def cmd_status(args: argparse.Namespace, env: dict[str, str]) -> int:
@@ -98,26 +125,7 @@ async def cmd_status(args: argparse.Namespace, env: dict[str, str]) -> int:
             row("reserve (backup)", f"{mode.backup_power_reserve_soc}%")
             row("grid charging", "allowed" if mode.grid_charging_allowed else "blocked")
             row("tou schedule", "configured" if mode.has_tou_schedule else "empty")
-        if snap.detail:
-            row("model", snap.detail.model_type)
-        if snap.pv and snap.pv.active:
-            for string in snap.pv.active:
-                row(
-                    f"pv string {string.index}",
-                    f"{string.voltage} V  {string.current} A  {string.power_w:.0f} W",
-                )
-        if snap.network:
-            row("wifi", f"{snap.network.wifi_name}  (level {snap.network.signal_level})")
-        if snap.today:
-            row("today", f"solar {snap.today.solar_electricity} kWh")
-        if snap.outages:
-            row("outages logged", len(snap.outages))
-            for event in snap.outages[:3]:
-                row("  ", f"{event.start_time} → {event.end_time} ({event.duration})")
-        if snap.errors:
-            print("\n  degraded sections:")
-            for name, error in snap.errors.items():
-                row(f"  {name}", error[:70])
+        print_details(snap)
         print()
         return 0
 
@@ -126,7 +134,7 @@ async def cmd_series(args: argparse.Namespace, env: dict[str, str]) -> int:
     async with build_client(args, env) as client:
         _, dev_id, _ = await client.resolve_device(setting("EPCUBE_SN", args.sn, env) or None)
         scope = Scope[args.scope.upper()]
-        when = args.date or date.today()
+        when = args.date or datetime.now().astimezone().date()
         series = await client.data.series(dev_id, scope, when)
 
         if args.json:
@@ -174,8 +182,6 @@ async def cmd_login(args: argparse.Namespace, env: dict[str, str]) -> int:
         return 1
 
     async with build_client(args, env) as client:
-        from .auth import async_login
-
         print(f"signing in to {client.base_url} as {email}")
         token = await async_login(
             client,

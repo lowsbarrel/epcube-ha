@@ -1,7 +1,10 @@
 from __future__ import annotations
 
-from datetime import date
 from enum import IntEnum, StrEnum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from datetime import date
 
 # The mobile app's UA; the API does not enforce it, but every working client sends it.
 USER_AGENT = "ReservoirMonitoring/2.1.0 (iPhone; iOS 18.3.2; Scale/3.00)"

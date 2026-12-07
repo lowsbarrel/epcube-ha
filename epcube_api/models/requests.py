@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Self
+from typing import Self, TypedDict, Unpack
 
 from pydantic import Field
 
@@ -13,6 +13,28 @@ def _windows_to_api(windows: list[TouWindow] | list[str] | None) -> list[str]:
     if not windows:
         return []
     return [w.to_api() if isinstance(w, TouWindow) else w for w in windows]
+
+
+type TouWindows = list[TouWindow] | list[str] | None
+
+
+class TouSchedule(TypedDict, total=False):
+    peak: TouWindows
+    mid_peak: TouWindows
+    off_peak: TouWindows
+    peak_non_workday: TouWindows
+    mid_peak_non_workday: TouWindows
+    off_peak_non_workday: TouWindows
+
+
+_TOU_FIELDS = (
+    ("peak", "peak_time_list"),
+    ("mid_peak", "mid_peak_time_list"),
+    ("off_peak", "off_peak_time_list"),
+    ("peak_non_workday", "peak_time_list_non_work_day"),
+    ("mid_peak_non_workday", "mid_peak_time_list_non_work_day"),
+    ("off_peak_non_workday", "off_peak_time_list_non_work_day"),
+)
 
 
 class SwitchModeRequest(EpCubeModel):
@@ -78,9 +100,8 @@ class SwitchModeRequest(EpCubeModel):
     ) -> Self:
         resolved_id = dev_id or config.dev_id
         if not resolved_id:
-            raise ValueError(
-                "no device id: pass dev_id, or read the config from a device that reports one"
-            )
+            msg = "no device id: pass dev_id, or read the config from a device that reports one"
+            raise ValueError(msg)
 
         mode = work_status if work_status is not None else config.work_status
         if isinstance(mode, WorkMode):
@@ -131,42 +152,28 @@ class SwitchModeRequest(EpCubeModel):
             ),
         )
 
-    def with_changes(self, **changes: Any) -> Self:
+    def with_changes(self, **changes: object) -> Self:
         return self.model_validate(self.model_dump() | self._normalise(changes))
 
-    def _normalise(self, changes: dict[str, Any]) -> dict[str, Any]:
+    def _normalise(self, changes: dict[str, object]) -> dict[str, object]:
         by_alias = {
             field.alias: name for name, field in type(self).model_fields.items() if field.alias
         }
-        out: dict[str, Any] = {}
+        out: dict[str, object] = {}
         for key, value in changes.items():
             name = key if key in type(self).model_fields else by_alias.get(key)
             if name is None:
-                raise ValueError(f"unknown switchMode field: {key!r}")
+                msg = f"unknown switchMode field: {key!r}"
+                raise ValueError(msg)
             out[name] = value
         return out
 
-    def set_tou_schedule(
-        self,
-        *,
-        peak: list[TouWindow] | list[str] | None = None,
-        mid_peak: list[TouWindow] | list[str] | None = None,
-        off_peak: list[TouWindow] | list[str] | None = None,
-        peak_non_workday: list[TouWindow] | list[str] | None = None,
-        mid_peak_non_workday: list[TouWindow] | list[str] | None = None,
-        off_peak_non_workday: list[TouWindow] | list[str] | None = None,
-    ) -> Self:
-        changes: dict[str, Any] = {}
-        for name, value in (
-            ("peak_time_list", peak),
-            ("mid_peak_time_list", mid_peak),
-            ("off_peak_time_list", off_peak),
-            ("peak_time_list_non_work_day", peak_non_workday),
-            ("mid_peak_time_list_non_work_day", mid_peak_non_workday),
-            ("off_peak_time_list_non_work_day", off_peak_non_workday),
-        ):
-            if value is not None:
-                changes[name] = _windows_to_api(value)
+    def set_tou_schedule(self, **schedule: Unpack[TouSchedule]) -> Self:
+        changes = {
+            field: _windows_to_api(windows)
+            for key, field in _TOU_FIELDS
+            if isinstance(windows := schedule.get(key), list)
+        }
         return self.model_copy(update=changes)
 
     @property

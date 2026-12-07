@@ -1,7 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: github-actions
-    directory: /
+    directories: [/, /.github/actions/setup]
     schedule:
       interval: weekly
     cooldown:
@@ -19,3 +19,6 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]

@@ -1,0 +1,38 @@
+pre-commit:
+  parallel: true
+  jobs:
+    - name: ruff-format
+      glob: '*.py'
+      run: uv run --locked ruff format {staged_files}
+      stage_fixed: true
+    - name: ruff-check
+      glob: '*.py'
+      run: uv run --locked ruff check {staged_files}
+    - name: secrets
+      run: sh scripts/check-secrets.sh
+    - name: invariants
+      run: uv run --locked python scripts/check-invariants.py
+
+commit-msg:
+  jobs:
+    - name: conventional-commits
+      run: |
+        subject="$(head -n1 {1})"
+        case "$subject" in Merge\ *|fixup!\ *|squash!\ *) exit 0 ;; esac
+        echo "$subject" | grep -qE '^(feat|fix|docs|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9./-]+\))?!?: .+' \
+          || { echo "not Conventional Commits: $subject"; exit 1; }
+        [ "${#subject}" -le 72 ] || { echo "subject over 72 characters"; exit 1; }
+
+pre-push:
+  parallel: true
+  jobs:
+    - name: typecheck
+      run: uv run --locked pyrefly check
+    - name: test
+      run: uv run --locked pytest -x
+    - name: deps
+      run: uv run --locked lint-imports
+    - name: unused
+      run: uv run --locked python scripts/check-unused.py
+    - name: dupes
+      run: uv run --locked pylint epcube_api custom_components scripts tests

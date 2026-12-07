@@ -1,11 +1,18 @@
 from __future__ import annotations
 
-from datetime import date
-from typing import Any
+from datetime import date, datetime
+from typing import TYPE_CHECKING
 
 from ..const import Scope
 from ..models import EnergySeries, EnergyTotals
 from .base import EndpointGroup, parse_model
+
+if TYPE_CHECKING:
+    from ..models.base import JSON
+
+
+def _today() -> date:
+    return datetime.now().astimezone().date()
 
 
 class DataEndpoints(EndpointGroup):
@@ -20,7 +27,7 @@ class DataEndpoints(EndpointGroup):
             "device/queryDataElectricityV2",
             parse_model(EnergyTotals),
             devId=dev_id,
-            queryDateStr=scope.format_date(when or date.today()),
+            queryDateStr=scope.format_date(when or _today()),
             scopeType=int(scope),
         )
 
@@ -31,9 +38,9 @@ class DataEndpoints(EndpointGroup):
         when: date | None = None,
     ) -> EnergySeries:
         scope = Scope(scope)
-        queried = when or date.today()
+        queried = when or _today()
 
-        def parse(payload: Any) -> EnergySeries:
+        def parse(payload: JSON) -> EnergySeries:
             return EnergySeries.from_api(payload, scope=scope, queried=queried)
 
         return await self._get(
@@ -49,14 +56,14 @@ class DataEndpoints(EndpointGroup):
         dev_id: str,
         scope: Scope | int = Scope.DAY,
         when: date | None = None,
-    ) -> Any:
+    ) -> JSON:
         scope = Scope(scope)
         return await self._get(
             "device/queryPriceDataGraphV2",
             devId=dev_id,
-            queryDateStr=scope.format_date(when or date.today()),
+            queryDateStr=scope.format_date(when or _today()),
             scopeType=int(scope),
         )
 
-    async def earnings(self, dev_id: str) -> Any:
+    async def earnings(self, dev_id: str) -> JSON:
         return await self._get("device/getEarningsConfig", devId=dev_id)

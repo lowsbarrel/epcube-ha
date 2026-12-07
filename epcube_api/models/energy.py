@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
-from typing import Any, Self
+from datetime import date, datetime, time, timedelta
+from typing import Self
 
 from pydantic import Field
 
 from ..const import Scope
-from .base import ApiFloat, ApiInt, ApiStr, EpCubeModel, to_int_enum
+from .base import JSON, ApiFloat, ApiInt, ApiStr, EpCubeModel, to_int_enum
+
+_END_OF_DAY_HOUR = 24
 
 
 class _EnergyFields(EpCubeModel):
@@ -121,33 +123,29 @@ class SeriesPoint(EpCubeModel):
 
     def timestamp(self, queried: date | datetime) -> datetime | None:
         label = (self.node_name or "").strip()
-        if not label:
-            return None
-        base = (
-            queried
-            if isinstance(queried, datetime)
-            else datetime(queried.year, queried.month, queried.day)
-        )
         scope = to_int_enum(Scope, self.scope_type)
-        if scope is None:
+        if not label or scope is None:
             return None
-
+        base = queried if isinstance(queried, datetime) else datetime.combine(queried, time())
         try:
-            if scope is Scope.DAY:
-                hour, minute = (int(part) for part in label.split(":"))
-                # 24:00 is the end of the day, not the start of the next hour.
-                if hour == 24:
-                    return base.replace(hour=0, minute=0) + timedelta(days=1)
-                return base.replace(hour=hour, minute=minute, second=0, microsecond=0)
-            if scope is Scope.MONTH:
-                return base.replace(day=int(label), hour=0, minute=0, second=0, microsecond=0)
-            if scope is Scope.YEAR:
-                return base.replace(
-                    month=int(label), day=1, hour=0, minute=0, second=0, microsecond=0
-                )
-            return datetime(int(label), 1, 1)
+            return _place(label, scope, base)
         except TypeError, ValueError:
             return None
+
+
+def _place(label: str, scope: Scope, base: datetime) -> datetime:
+    midnight = base.replace(hour=0, minute=0, second=0, microsecond=0)
+    if scope is Scope.DAY:
+        hour, minute = (int(part) for part in label.split(":"))
+        # 24:00 is the end of the day, not the start of the next hour.
+        if hour == _END_OF_DAY_HOUR:
+            return base.replace(hour=0, minute=0) + timedelta(days=1)
+        return midnight.replace(hour=hour, minute=minute)
+    if scope is Scope.MONTH:
+        return midnight.replace(day=int(label))
+    if scope is Scope.YEAR:
+        return midnight.replace(month=int(label), day=1)
+    return datetime.combine(date(int(label), 1, 1), time())
 
 
 class EnergySeries(EpCubeModel):
@@ -156,9 +154,8 @@ class EnergySeries(EpCubeModel):
     points: list[SeriesPoint] = Field(default_factory=list)
 
     @classmethod
-    def from_api(cls, payload: Any, *, scope: Scope, queried: date) -> Self:
-        points = [SeriesPoint.model_validate(item) for item in payload or []]
-        return cls(scope=scope, queried=queried, points=points)
+    def from_api(cls, payload: JSON, *, scope: Scope, queried: date) -> Self:
+        return cls.model_validate({"scope": scope, "queried": queried, "points": payload or []})
 
     def __len__(self) -> int:
         return len(self.points)

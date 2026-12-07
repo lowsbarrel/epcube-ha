@@ -5,7 +5,7 @@
     <br />
 </p>
 
-English | [Italiano](README-IT.md)
+English | [Italiano](README.it.md)
 
 EP Cube's official app talks to an undocumented cloud API. This project reads that API properly, including the parts no other integration touches, and turns it into Home Assistant entities, controls and services for one EP Cube system.
 
@@ -50,7 +50,7 @@ Table of Contents:
 
 ## Installation
 
-You need Home Assistant 2026.3 or later and an EP Cube account.
+You need Home Assistant 2026.11 or later and an EP Cube account.
 
 |Method|How|
 |---|---|
@@ -153,22 +153,23 @@ await client.device.switch_mode(request)
 
 ## Building from Source
 
-Building requires [uv](https://docs.astral.sh/uv/); it installs Python 3.14 from `.python-version` on its own.
+Building requires [mise](https://mise.jdx.dev), which installs the pinned Python 3.14, [uv](https://docs.astral.sh/uv/) and [lefthook](https://lefthook.dev).
 
 ```bash
 git clone https://github.com/lowsbarrel/epcube-ha.git
 cd epcube-ha
-uv sync --all-extras
-git config core.hooksPath .githooks
+mise install
+uv sync --locked --all-extras
+lefthook install
 ```
 
-`sh scripts/build-release.sh` produces `epcube.zip`, the integration with the client vendored inside it. Before opening a pull request, run the verification bar, which the pre-commit hook and CI run too:
+`sh scripts/build-release.sh` produces `epcube.zip`, the integration with the client vendored inside it. Before opening a pull request, run the verification bar, which CI runs too and the git hooks split between commit and push:
 
 ```bash
 sh scripts/verify.sh
 ```
 
-It scans for secrets, enforces the file-size and comment rules, and runs ruff, pyrefly (strict) and pytest at 100% statement and branch coverage. See [AGENTS.md](AGENTS.md) for engineering, tooling and verification conventions.
+It scans for secrets, enforces the file-size and comment rules, and runs ruff, pyrefly (strict), import-linter, the unused and duplicate code checks, and pytest at 100% statement and branch coverage. See [docs/guides/local-development.md](docs/guides/local-development.md) for the full setup and [AGENTS.md](AGENTS.md) for engineering, tooling and verification conventions.
 
 ## Architecture
 
@@ -183,11 +184,11 @@ flowchart LR
 
 The integration never talks to the API itself. A coordinator asks the client for one `Snapshot` per cycle, reading the live tier every update interval and the heavy reads on a slower loop, and every entity reads from that snapshot. Only the live read may fail a cycle; a supplementary read that fails is recorded in the snapshot's errors, so one slow statistics route never takes the live data down with it.
 
-The client is async-only and typed end to end. Its transport handles retries and both of the API's error layers: the EU cluster uses HTTP status codes, while US and JP answer HTTP 200 with the real code in the body. More detail is in [docs/architecture.md](docs/architecture.md), and the full route inventory is in [docs/api-endpoints.md](docs/api-endpoints.md).
+The client is async-only and typed end to end. Its transport handles retries and both of the API's error layers: the EU cluster uses HTTP status codes, while US and JP answer HTTP 200 with the real code in the body. More detail is in [docs/architecture/overview.md](docs/architecture/overview.md), and the full route inventory is in [docs/architecture/api-endpoints.md](docs/architecture/api-endpoints.md).
 
 ## Contributing
 
-Contributions are welcome, and extending the API coverage saves the next person another APK teardown. Work on a branch off `main` and open a pull request: CI checks Conventional Commits, secrets, file size and comments, ruff, pyrefly, tests at 100% coverage, hassfest and the release bundle, and titles follow [Conventional Commits](https://www.conventionalcommits.org/). [AGENTS.md](AGENTS.md) describes how the code is organised and what "done" means; [docs/](docs/README.md) holds the long-form explanations.
+Contributions are welcome, and extending the API coverage saves the next person another APK teardown. Work on a branch off `main` and open a pull request: CI checks Conventional Commits, the verification bar, hassfest, trivy, semgrep and the release bundle, and titles follow [Conventional Commits](https://www.conventionalcommits.org/). [docs/guides/local-development.md](docs/guides/local-development.md) sets up the toolchain; [AGENTS.md](AGENTS.md) describes how the code is organised and what "done" means; [docs/](docs/README.md) holds the long-form explanations.
 
 ## Security
 

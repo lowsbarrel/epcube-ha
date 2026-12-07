@@ -4,19 +4,28 @@ import re
 import subprocess
 import sys
 import tokenize
+from collections.abc import Callable, Sequence
 from itertools import pairwise
 from pathlib import Path
+
+from catalog import AGENTS, HEADING, updated
 
 MAX_LINES = 400
 MAX_COMMENTS = 2
 SOURCE = {".py", ".sh", ".toml", ".yml", ".yaml", ".json"}
-HASH_COMMENTED = {".sh", ".toml", ".yml", ".yaml"}
+CONFIG = {".toml", ".yml", ".yaml"}
 DIRECTIVE = re.compile(r"#\s*(noqa|type:|pyrefly:|pragma:|fmt:|ruff:|pyright:|shellcheck\s)")
 QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
 DOC_OWNERS = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
-EM_DASH = "\u2014"
+DASHES = re.compile("[\u2013\u2014]")
+PUBLIC_INITS = {
+    "epcube_api/__init__.py",
+    "epcube_api/models/__init__.py",
+    "epcube_api/endpoints/__init__.py",
+    "custom_components/epcube/__init__.py",
+}
 
-violations: list[str] = []
+type Rule = Callable[[Sequence[Path]], list[str]]
 
 
 def tracked() -> list[Path]:
@@ -29,20 +38,51 @@ def tracked() -> list[Path]:
     return [p for p in map(Path, listing.splitlines()) if p.is_file()]
 
 
-def check_dashes(path: Path) -> None:
+def text_of(path: Path) -> str | None:
     try:
-        text = path.read_text(encoding="utf-8")
+        return path.read_text(encoding="utf-8")
     except UnicodeDecodeError:
-        return
-    violations.extend(
-        f"{path.as_posix()}:{number}: em dash - use a hyphen, colon or parentheses"
-        for number, line in enumerate(text.splitlines(), 1)
-        if EM_DASH in line
-    )
+        return None
 
 
-def is_hook(path: Path) -> bool:
-    return path.parent.name == ".githooks"
+def dashes(files: Sequence[Path]) -> list[str]:
+    found: list[str] = []
+    for path in files:
+        text = text_of(path) or ""
+        found.extend(
+            f"{path.as_posix()}:{number}: en or em dash - use a hyphen, colon or parentheses"
+            for number, line in enumerate(text.splitlines(), 1)
+            if DASHES.search(line)
+        )
+    return found
+
+
+def source_size(files: Sequence[Path]) -> list[str]:
+    sizes = [(p, len(p.read_text(encoding="utf-8").splitlines())) for p in files]
+    return [
+        f"{p.as_posix()}: {n} lines - split it by responsibility (limit {MAX_LINES})"
+        for p, n in sizes
+        if p.suffix in SOURCE and n > MAX_LINES
+    ]
+
+
+def barrels(files: Sequence[Path]) -> list[str]:
+    return [
+        f"{p.as_posix()}: barrel file - import the concrete module instead"
+        for p in files
+        if p.name == "__init__.py"
+        and p.as_posix() not in PUBLIC_INITS
+        and p.read_text(encoding="utf-8").strip()
+    ]
+
+
+def catalog(_files: Sequence[Path]) -> list[str]:
+    agents = AGENTS.read_text(encoding="utf-8")
+    if f"\n{HEADING}\n" not in agents:
+        return [f'{AGENTS}: needs a "{HEADING}" section']
+    if updated(agents) != agents:
+        return [f"{AGENTS}: the catalog is stale - run `uv run python scripts/catalog.py`"]
+    return []
 
 
 def python_comments(code: str) -> list[tuple[int, str]]:
@@ -51,7 +91,7 @@ def python_comments(code: str) -> list[tuple[int, str]]:
 
 
 def hash_comments(code: str) -> list[tuple[int, str]]:
-    found = []
+    found: list[tuple[int, str]] = []
     for number, line in enumerate(code.splitlines(), 1):
         bare = QUOTED.sub("", line)
         match = re.search(r"(^|\s)#", bare)
@@ -72,47 +112,57 @@ def docstrings(code: str) -> list[int]:
     ]
 
 
-def check(path: Path) -> None:
+def file_comments(path: Path) -> list[str]:
     name = path.as_posix()
     code = path.read_text(encoding="utf-8")
-    lines = len(code.splitlines())
-    if lines > MAX_LINES:
-        violations.append(f"{name}: {lines} lines - split it by responsibility (limit {MAX_LINES})")
-    if path.suffix == ".py":
-        violations.extend(
-            f"{name}:{line}: docstring - names and types document the code"
-            for line in docstrings(code)
-        )
-        found = python_comments(code)
-    elif path.suffix in HASH_COMMENTED or is_hook(path):
-        found = hash_comments(code)
-    else:
-        return
+    found = python_comments(code) if path.suffix == ".py" else hash_comments(code)
     comments = [
-        (number, text)
+        number
         for number, text in found
         if not DIRECTIVE.match(text) and not (number == 1 and text.startswith("#!"))
     ]
-    if name.startswith(".github/"):
-        violations.extend(f"{name}:{n}: comment in CI config - none allowed" for n, _ in comments)
-        return
-    adjacent = next((b for (a, _), (b, _) in pairwise(comments) if b == a + 1), None)
+    if path.suffix == ".toml" or name.startswith(".github/") or len(path.parts) == 1:
+        return [f"{name}:{n}: comment in config - none allowed" for n in comments]
+    problems = [
+        f"{name}:{line}: docstring - names and types document the code"
+        for line in (docstrings(code) if path.suffix == ".py" else [])
+    ]
+    adjacent = next((b for a, b in pairwise(comments) if b == a + 1), None)
     if adjacent:
-        violations.append(f"{name}:{adjacent}: multi-line comment - one line, if it exists at all")
+        problems.append(f"{name}:{adjacent}: multi-line comment - one line, if it exists at all")
     if len(comments) > MAX_COMMENTS:
-        violations.append(
-            f"{name}: {len(comments)} comments (limit {MAX_COMMENTS}) - keep only real constraints"
-        )
+        problems.append(f"{name}: {len(comments)} comments (limit {MAX_COMMENTS})")
+    return problems
 
 
-for path in tracked():
-    check_dashes(path)
-    if path.suffix in SOURCE or is_hook(path):
-        check(path)
+def comments(files: Sequence[Path]) -> list[str]:
+    checked = [p for p in files if p.suffix in {".py", ".sh"} | CONFIG]
+    return [problem for path in checked for problem in file_comments(path)]
 
-if violations:
-    print("✖ check:invariants - AGENTS.md invariant violations:\n", file=sys.stderr)
-    for violation in violations:
-        print(f"  {violation}", file=sys.stderr)
-    sys.exit(1)
-print("✓ check:invariants - no violations")
+
+RULES: dict[str, Rule] = {
+    "dashes": dashes,
+    "source-size": source_size,
+    "comments": comments,
+    "barrels": barrels,
+    "catalog": catalog,
+}
+
+
+def main(selected: Sequence[str]) -> int:
+    unknown = [name for name in selected if name not in RULES]
+    if unknown:
+        print(f"unknown rule {', '.join(unknown)}; rules: {', '.join(RULES)}", file=sys.stderr)
+        return 2
+    files = tracked()
+    violations = [v for name in selected or RULES for v in RULES[name](files)]
+    if violations:
+        print("✖ check:invariants - AGENTS.md invariant violations:\n", file=sys.stderr)
+        print("\n".join(f"  {v}" for v in violations), file=sys.stderr)
+        return 1
+    print("✓ check:invariants - no violations")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

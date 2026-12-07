@@ -3,8 +3,8 @@ from __future__ import annotations
 import base64
 import json
 import uuid
-from collections.abc import Callable
 from dataclasses import dataclass
+from io import BytesIO
 from typing import TYPE_CHECKING, Any
 
 from .exceptions import (
@@ -15,8 +15,11 @@ from .exceptions import (
 )
 
 if TYPE_CHECKING:
-    from .client import EpCubeAsyncClient
+    from collections.abc import Callable
 
+    from cv2.typing import MatLike
+
+    from .client import EpCubeAsyncClient
 # The piece only slides horizontally, so y is a constant the server does not verify.
 _FIXED_Y = 5.0
 
@@ -31,34 +34,30 @@ class Solution:
     x: float
 
 
-def _require_dependencies() -> tuple[Any, Any, Any, Any, Any]:
+def solve_challenge(rep_data: dict[str, Any]) -> Solution:
     try:
-        import cv2
-        import numpy
-        from Crypto.Cipher import AES
-        from Crypto.Util.Padding import pad
-        from PIL import Image
+        import cv2  # noqa: PLC0415
+        import numpy as np  # noqa: PLC0415
+        from Crypto.Cipher import AES  # noqa: PLC0415
+        from Crypto.Util.Padding import pad  # noqa: PLC0415
+        from PIL import Image  # noqa: PLC0415
     except ImportError as exc:  # pragma: no cover - depends on install extras
-        raise EpCubeError(
+        msg = (
             "signing in needs the login extra: uv sync --extra login "
             "(OpenCV, NumPy, Pillow, PyCryptodome)"
-        ) from exc
-    return cv2, numpy, AES, pad, Image
-
-
-def solve_challenge(rep_data: dict[str, Any]) -> Solution:
-    cv2, numpy, AES, pad, Image = _require_dependencies()
-    from io import BytesIO
+        )
+        raise EpCubeError(msg) from exc
 
     required = ("originalImageBase64", "jigsawImageBase64", "secretKey", "token")
     missing = [key for key in required if not rep_data.get(key)]
     if missing:
-        raise EpCubeCaptchaError(f"challenge missing {', '.join(missing)}")
+        msg = f"challenge missing {', '.join(missing)}"
+        raise EpCubeCaptchaError(msg)
 
-    def decode(field: str) -> Any:
+    def decode(field: str) -> MatLike:
         raw = base64.b64decode(rep_data[field])
         image = Image.open(BytesIO(raw))
-        return cv2.cvtColor(numpy.array(image), cv2.COLOR_RGB2BGR)
+        return cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
 
     background = cv2.cvtColor(decode("originalImageBase64"), cv2.COLOR_BGR2GRAY)
     piece = cv2.cvtColor(decode("jigsawImageBase64"), cv2.COLOR_BGR2GRAY)
@@ -89,26 +88,30 @@ def solve_challenge(rep_data: dict[str, Any]) -> Solution:
     )
 
 
-def _rep_data(payload: Any) -> dict[str, Any]:
+def _rep_data(payload: object) -> dict[str, Any]:
     if not isinstance(payload, dict):
-        raise EpCubeCaptchaError(f"unexpected challenge response: {payload!r}")
+        msg = f"unexpected challenge response: {payload!r}"
+        raise EpCubeCaptchaError(msg)
     rep = payload.get("repData")
     if not isinstance(rep, dict):
-        raise EpCubeCaptchaError("challenge response carried no repData")
+        msg = "challenge response carried no repData"
+        raise EpCubeCaptchaError(msg)
     return rep
 
 
-def _accepted(payload: Any) -> bool:
-    return bool(isinstance(payload, dict) and (payload.get("repData") or {}).get("result"))
+def _accepted(payload: object) -> bool:
+    rep = payload.get("repData") if isinstance(payload, dict) else None
+    return isinstance(rep, dict) and bool(rep.get("result"))
 
 
-def _token_from(payload: Any) -> str:
+def _token_from(payload: object) -> str:
     if isinstance(payload, dict) and payload.get("token"):
         return str(payload["token"])
-    raise EpCubeLoginError(
+    msg = (
         "credentials rejected; check the email, the password, and that the "
         "account really lives on this region's cluster"
     )
+    raise EpCubeLoginError(msg)
 
 
 async def async_login(
@@ -146,4 +149,5 @@ async def async_login(
             last = exc
             if on_attempt:
                 on_attempt(f"attempt {attempt}/{attempts} failed: {exc}")
-    raise EpCubeCaptchaError(f"gave up after {attempts} attempts: {last}")
+    msg = f"gave up after {attempts} attempts: {last}"
+    raise EpCubeCaptchaError(msg)
