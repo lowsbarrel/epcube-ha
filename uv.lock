@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.14.2"
 
 [options]
@@ -946,7 +946,7 @@ wheels = [
 
 [[package]]
 name = "epcube-api"
-version = "0.2.2"
+version = "0.3.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx2" },
