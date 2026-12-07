@@ -1,6 +1,6 @@
 {
   "name": "EP Cube",
-  "homeassistant": "2026.3.0",
+  "homeassistant": "2026.11.0",
   "content_in_root": false,
   "zip_release": true,
   "filename": "epcube.zip",

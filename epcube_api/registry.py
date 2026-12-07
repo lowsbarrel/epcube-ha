@@ -30,7 +30,7 @@ def _r(
     wrapper: str | None = None,
     note: str = "",
 ) -> Route:
-    return Route(path, path.split("/")[0], verified, wrapper, note)
+    return Route(path, path.split("/", maxsplit=1)[0], verified, wrapper, note)
 
 
 W, R, A, U = Verified.WORKING, Verified.REJECTED, Verified.ABSENT, Verified.UNTESTED

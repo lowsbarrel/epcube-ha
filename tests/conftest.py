@@ -2,14 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
+import httpx2
 import pytest
 
 from custom_components.epcube.coordinator import EpCubeCoordinator
 from epcube_api import EpCubeAsyncClient
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 DEV_ID = "1234"
 SN = "100100000000000000001"
@@ -126,7 +128,9 @@ TOTALS = {
 }
 
 
-def _series_point(label: str, *, soc: int, battery_kw: float, populated: bool = True):
+def _series_point(
+    label: str, *, soc: int, battery_kw: float, populated: bool = True
+) -> dict[str, object]:
     if not populated:
         reading = dict.fromkeys(
             (
@@ -196,23 +200,24 @@ def _route_of(url_path: str) -> str:
 
 class Recorder:
     def __init__(self) -> None:
-        self.requests: list[httpx.Request] = []
-        self.overrides: dict[str, httpx.Response] = {}
+        self.requests: list[httpx2.Request] = []
+        self.overrides: dict[str, httpx2.Response] = {}
 
-    def handler(self, request: httpx.Request) -> httpx.Response:
+    def handler(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
         path = _route_of(request.url.path)
         if path in self.overrides:
             return self.overrides[path]
         if path not in ROUTES:
-            return httpx.Response(404, json={"status": 404, "message": "not found"})
-        return httpx.Response(200, json={"status": 200, "data": ROUTES[path]})
+            return httpx2.Response(404, json={"status": 404, "message": "not found"})
+        return httpx2.Response(200, json={"status": 200, "data": ROUTES[path]})
 
-    def sent(self, path: str) -> httpx.Request:
+    def sent(self, path: str) -> httpx2.Request:
         for request in reversed(self.requests):
             if request.url.path.endswith(path):
                 return request
-        raise AssertionError(f"never called {path}")
+        msg = f"never called {path}"
+        raise AssertionError(msg)
 
     def body(self, path: str) -> dict[str, Any]:
         return json.loads(self.sent(path).content)
@@ -225,7 +230,7 @@ def recorder() -> Recorder:
 
 @pytest.fixture
 async def client(recorder: Recorder) -> AsyncIterator[EpCubeAsyncClient]:
-    http = httpx.AsyncClient(transport=httpx.MockTransport(recorder.handler))
+    http = httpx2.AsyncClient(transport=httpx2.MockTransport(recorder.handler))
     async with EpCubeAsyncClient(region="EU", token="test-token", http_client=http) as c:
         yield c
     await http.aclose()
@@ -238,7 +243,7 @@ async def coordinator(client: EpCubeAsyncClient) -> EpCubeCoordinator:
     coordinator.data = await client.snapshot(
         SN, include_config=False, include_totals=False, include_series=False
     )
-    coordinator._write_lock = asyncio.Lock()
+    coordinator._write_lock = asyncio.Lock()  # noqa: SLF001
 
     async def refresh() -> None:
         pass

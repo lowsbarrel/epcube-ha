@@ -50,7 +50,7 @@ Indice:
 
 ## Installazione
 
-Servono Home Assistant 2026.3 o successivo e un account EP Cube.
+Servono Home Assistant 2026.11 o successivo e un account EP Cube.
 
 |Metodo|Come|
 |---|---|
@@ -153,22 +153,23 @@ await client.device.switch_mode(request)
 
 ## Compilare dai sorgenti
 
-Serve [uv](https://docs.astral.sh/uv/); installa da solo Python 3.14 leggendo `.python-version`.
+Serve [mise](https://mise.jdx.dev), che installa le versioni fissate di Python 3.14, [uv](https://docs.astral.sh/uv/) e [lefthook](https://lefthook.dev).
 
 ```bash
 git clone https://github.com/lowsbarrel/epcube-ha.git
 cd epcube-ha
-uv sync --all-extras
-git config core.hooksPath .githooks
+mise install
+uv sync --locked --all-extras
+lefthook install
 ```
 
-`sh scripts/build-release.sh` produce `epcube.zip`, l'integrazione con il client incluso al suo interno. Prima di aprire una pull request, esegui la verifica completa, la stessa che eseguono l'hook di pre-commit e la CI:
+`sh scripts/build-release.sh` produce `epcube.zip`, l'integrazione con il client incluso al suo interno. Prima di aprire una pull request, esegui la verifica completa, la stessa che esegue la CI e che gli hook di git dividono tra commit e push:
 
 ```bash
 sh scripts/verify.sh
 ```
 
-Cerca segreti, applica le regole su dimensione dei file e commenti, ed esegue ruff, pyrefly (strict) e pytest con copertura del 100% di istruzioni e rami. Vedi [AGENTS.md](AGENTS.md) per le convenzioni di sviluppo, strumenti e verifica.
+Cerca segreti, applica le regole su dimensione dei file e commenti, ed esegue ruff, pyrefly (strict), import-linter, i controlli su codice inutilizzato e duplicato, e pytest con copertura del 100% di istruzioni e rami. Vedi [docs/guides/local-development.md](docs/guides/local-development.md) per la configurazione completa e [AGENTS.md](AGENTS.md) per le convenzioni di sviluppo, strumenti e verifica.
 
 ## Architettura
 
@@ -183,11 +184,11 @@ flowchart LR
 
 L'integrazione non parla mai direttamente con l'API. Un coordinator chiede al client uno `Snapshot` per ciclo, leggendo la parte in tempo reale a ogni intervallo di aggiornamento e le letture pesanti su un ciclo più lento, e ogni entità legge da quello snapshot. Solo la lettura in tempo reale può far fallire un ciclo; una lettura supplementare che fallisce viene registrata negli errori dello snapshot, così una route statistica lenta non trascina mai con sé i dati in tempo reale.
 
-Il client è solo asincrono e tipizzato da un capo all'altro. Il suo transport gestisce i nuovi tentativi ed entrambi i livelli di errore dell'API: il cluster EU usa i codici di stato HTTP, mentre US e JP rispondono HTTP 200 con il codice reale nel corpo. Maggiori dettagli in [docs/architecture.md](docs/architecture.md), e l'inventario completo delle route è in [docs/api-endpoints.md](docs/api-endpoints.md).
+Il client è solo asincrono e tipizzato da un capo all'altro. Il suo transport gestisce i nuovi tentativi ed entrambi i livelli di errore dell'API: il cluster EU usa i codici di stato HTTP, mentre US e JP rispondono HTTP 200 con il codice reale nel corpo. Maggiori dettagli in [docs/architecture/overview.md](docs/architecture/overview.md), e l'inventario completo delle route è in [docs/architecture/api-endpoints.md](docs/architecture/api-endpoints.md).
 
 ## Contribuire
 
-I contributi sono benvenuti, ed estendere la copertura dell'API risparmia alla prossima persona un altro smontaggio dell'APK. Lavora su un branch a partire da `main` e apri una pull request: la CI controlla Conventional Commits, segreti, dimensione dei file e commenti, ruff, pyrefly, test con copertura al 100%, hassfest e il pacchetto di release, e i titoli seguono [Conventional Commits](https://www.conventionalcommits.org/). [AGENTS.md](AGENTS.md) descrive come è organizzato il codice e cosa significa "finito"; [docs/](docs/README.md) contiene le spiegazioni estese.
+I contributi sono benvenuti, ed estendere la copertura dell'API risparmia alla prossima persona un altro smontaggio dell'APK. Lavora su un branch a partire da `main` e apri una pull request: la CI controlla Conventional Commits, la verifica completa, hassfest, trivy, semgrep e il pacchetto di release, e i titoli seguono [Conventional Commits](https://www.conventionalcommits.org/). [docs/guides/local-development.md](docs/guides/local-development.md) prepara gli strumenti; [AGENTS.md](AGENTS.md) descrive come è organizzato il codice e cosa significa "finito"; [docs/](docs/README.md) contiene le spiegazioni estese.
 
 ## Sicurezza
 

@@ -7,6 +7,8 @@ from pydantic import Field, field_validator
 
 from .base import ApiBool, ApiDateTime, ApiFloat, ApiInt, ApiStr, EpCubeModel
 
+_PV_INDEX_AT = 2
+
 
 class DeviceSummary(EpCubeModel):
     id: ApiStr = None
@@ -74,16 +76,16 @@ class DeviceSummary(EpCubeModel):
 
     @field_validator("work_param", mode="before")
     @classmethod
-    def _parse_work_param(cls, value: Any) -> dict[str, Any]:
+    def _parse_work_param(cls, value: object) -> object:
         if isinstance(value, str):
             if not value.strip():
-                return {}
+                return dict[str, object]()
             try:
                 parsed = json.loads(value)
             except TypeError, ValueError:
-                return {}
-            return parsed if isinstance(parsed, dict) else {}
-        return value or {}
+                return dict[str, object]()
+            return parsed if isinstance(parsed, dict) else dict[str, object]()
+        return value or dict[str, object]()
 
     @property
     def module_serials(self) -> list[str]:
@@ -155,7 +157,7 @@ class PvStrings(EpCubeModel):
     strings: list[PvString] = Field(default_factory=list)
 
     @classmethod
-    def from_api(cls, payload: Any) -> Self:
+    def from_api(cls, payload: object) -> Self:
         record: dict[str, Any] = {}
         if isinstance(payload, list):
             record = payload[0] if payload and isinstance(payload[0], dict) else {}
@@ -173,9 +175,11 @@ class PvStrings(EpCubeModel):
 
         indexes = sorted(
             {
-                int(key[2])
+                int(key[_PV_INDEX_AT])
                 for key in record
-                if key.startswith("pv") and len(key) > 3 and key[2].isdigit()
+                if key.startswith("pv")
+                and len(key) > _PV_INDEX_AT + 1
+                and key[_PV_INDEX_AT].isdigit()
             }
         )
         return cls(

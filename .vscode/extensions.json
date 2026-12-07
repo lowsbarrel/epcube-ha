@@ -1,6 +1,7 @@
 {
 	"recommendations": [
 		"ms-python.python",
+		"ms-python.debugpy",
 		"charliermarsh.ruff",
 		"meta.pyrefly",
 		"tamasfe.even-better-toml",
@@ -8,5 +9,8 @@
 		"github.vscode-github-actions",
 		"redhat.vscode-yaml"
 	],
-	"unwantedRecommendations": ["astral-sh.ty", "ms-python.vscode-pylance"]
+	"unwantedRecommendations": [
+		"astral-sh.ty",
+		"ms-python.vscode-pylance"
+	]
 }

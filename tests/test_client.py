@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, tzinfo
 from typing import Self, override
 
-import httpx
+import httpx2
 import pytest
 
 from epcube_api import (
@@ -15,40 +15,44 @@ from epcube_api import (
     SwitchModeRequest,
     WorkMode,
 )
+from epcube_api import client as client_module
+from epcube_api.models import ModeConfig
 
-from .conftest import DEV_ID, SN, Recorder
+from .conftest import DEV_ID, DEVICE_LIST, LIVE, MODE, SN, Recorder
 
 
-async def test_sends_bearer_token_and_app_user_agent(client: EpCubeAsyncClient, recorder: Recorder):
+async def test_sends_bearer_token_and_app_user_agent(
+    client: EpCubeAsyncClient, recorder: Recorder
+) -> None:
     await client.account.base()
     headers = recorder.sent("user/user/base").headers
     assert headers["authorization"] == "Bearer test-token"
     assert "ReservoirMonitoring" in headers["user-agent"]
 
 
-async def test_token_prefix_is_added_when_missing():
+async def test_token_prefix_is_added_when_missing() -> None:
     assert EpCubeAsyncClient(token="raw").token == "Bearer raw"
     assert EpCubeAsyncClient(token="Bearer raw").token == "Bearer raw"
 
 
-async def test_region_selects_the_cluster():
+async def test_region_selects_the_cluster() -> None:
     assert "monitoring-eu" in EpCubeAsyncClient(region="EU").base_url
     assert "epcube-monitoring" in EpCubeAsyncClient(region="us").base_url
     assert "monitoring-jp" in EpCubeAsyncClient(region="JP").base_url
 
 
-async def test_unknown_region_is_rejected():
+async def test_unknown_region_is_rejected() -> None:
     with pytest.raises(ValueError, match="unknown region"):
         EpCubeAsyncClient(region="MARS")
 
 
-async def test_calling_without_a_token_fails_before_the_request():
+async def test_calling_without_a_token_fails_before_the_request() -> None:
     async with EpCubeAsyncClient(region="EU") as bare:
         with pytest.raises(EpCubeAuthError, match="no token"):
             await bare.account.base()
 
 
-async def test_live_snapshot_parses_and_coerces(client: EpCubeAsyncClient):
+async def test_live_snapshot_parses_and_coerces(client: EpCubeAsyncClient) -> None:
     live = await client.device.home_info(SN)
     assert live.dev_id == DEV_ID
     assert live.battery_soc == 86
@@ -61,7 +65,9 @@ async def test_live_snapshot_parses_and_coerces(client: EpCubeAsyncClient):
     assert live.from_create_time.hour == 9
 
 
-async def test_device_list_parses_capacity_strings_and_work_param(client: EpCubeAsyncClient):
+async def test_device_list_parses_capacity_strings_and_work_param(
+    client: EpCubeAsyncClient,
+) -> None:
     devices = await client.device.all()
     ours = next(d for d in devices if d.id == DEV_ID)
     assert ours.system_capacity == 15.0
@@ -71,7 +77,7 @@ async def test_device_list_parses_capacity_strings_and_work_param(client: EpCube
     assert ours.work_param["evChargerReserveSoc"] == 50
 
 
-async def test_pv_strings_discovers_inputs_and_converts_to_watts(client: EpCubeAsyncClient):
+async def test_pv_strings_discovers_inputs_and_converts_to_watts(client: EpCubeAsyncClient) -> None:
     pv = await client.device.pv_strings(DEV_ID)
     assert len(pv.strings) == 4
     assert len(pv.active) == 2
@@ -80,14 +86,14 @@ async def test_pv_strings_discovers_inputs_and_converts_to_watts(client: EpCubeA
     assert pv.total_power_w == pytest.approx(610.0)
 
 
-async def test_outage_duration_comes_from_the_timestamps(client: EpCubeAsyncClient):
+async def test_outage_duration_comes_from_the_timestamps(client: EpCubeAsyncClient) -> None:
     outages = await client.device.outages(DEV_ID)
     assert len(outages) == 1
     assert outages[0].minutes == pytest.approx(7.0)
     assert outages[0].ongoing is False
 
 
-async def test_mode_config_parses_tou_windows(client: EpCubeAsyncClient):
+async def test_mode_config_parses_tou_windows(client: EpCubeAsyncClient) -> None:
     config = await client.device.mode(DEV_ID)
     assert config.self_consumption_reserve_soc == "15"
     assert config.grid_charging_allowed is True
@@ -97,14 +103,14 @@ async def test_mode_config_parses_tou_windows(client: EpCubeAsyncClient):
     assert peak.to_api() == "08:00_12:00_0.31"
 
 
-async def test_unmodelled_fields_are_kept_not_dropped(client: EpCubeAsyncClient):
+async def test_unmodelled_fields_are_kept_not_dropped(client: EpCubeAsyncClient) -> None:
     live = await client.device.home_info(SN)
     assert "gridPowerFailureNum" not in live.extras
     live_extra = type(live).model_validate({"devId": "1", "somethingNew": 42})
     assert live_extra.extras == {"somethingNew": 42}
 
 
-async def test_series_reports_battery_power_directly(client: EpCubeAsyncClient):
+async def test_series_reports_battery_power_directly(client: EpCubeAsyncClient) -> None:
     series = await client.data.series(DEV_ID, Scope.DAY, date(2026, 9, 2))
     assert len(series) == 4
     assert series.granularity == "five minutes"
@@ -115,7 +121,7 @@ async def test_series_reports_battery_power_directly(client: EpCubeAsyncClient):
     assert latest.reading.battery_power_w == pytest.approx(300.0)
 
 
-async def test_series_drops_placeholder_points(client: EpCubeAsyncClient):
+async def test_series_drops_placeholder_points(client: EpCubeAsyncClient) -> None:
     series = await client.data.series(DEV_ID, Scope.DAY, date(2026, 9, 2))
     assert len(series.populated()) == 3
     timeline = series.timeline("battery_power_w")
@@ -123,7 +129,9 @@ async def test_series_drops_placeholder_points(client: EpCubeAsyncClient):
     assert [t.strftime("%H:%M") for t, _ in timeline] == ["00:00", "00:05", "09:45"]
 
 
-async def test_series_timestamps_resolve_against_the_queried_date(client: EpCubeAsyncClient):
+async def test_series_timestamps_resolve_against_the_queried_date(
+    client: EpCubeAsyncClient,
+) -> None:
     series = await client.data.series(DEV_ID, Scope.DAY, date(2026, 9, 2))
     first = series[0].timestamp(date(2026, 9, 2))
     assert first is not None
@@ -131,7 +139,9 @@ async def test_series_timestamps_resolve_against_the_queried_date(client: EpCube
     assert (first.hour, first.minute) == (0, 0)
 
 
-async def test_scope_dictates_the_date_format(client: EpCubeAsyncClient, recorder: Recorder):
+async def test_scope_dictates_the_date_format(
+    client: EpCubeAsyncClient, recorder: Recorder
+) -> None:
     when = date(2026, 9, 2)
     await client.data.totals(DEV_ID, Scope.YEAR, when)
     assert recorder.sent("queryDataElectricityV2").url.params["queryDateStr"] == "2026"
@@ -141,7 +151,7 @@ async def test_scope_dictates_the_date_format(client: EpCubeAsyncClient, recorde
     assert recorder.sent("queryDataElectricityV2").url.params["queryDateStr"] == "2026-09-02"
 
 
-async def test_mode_change_sends_every_field(client: EpCubeAsyncClient, recorder: Recorder):
+async def test_mode_change_sends_every_field(client: EpCubeAsyncClient, recorder: Recorder) -> None:
     config = await client.device.mode(DEV_ID)
     await client.device.set_mode(config, WorkMode.BACKUP)
     body = recorder.body("device/switchMode")
@@ -155,23 +165,17 @@ async def test_mode_change_sends_every_field(client: EpCubeAsyncClient, recorder
     assert body["allowChargingXiaGrid"] == "1"
 
 
-async def test_payload_never_omits_a_field_even_from_an_empty_config(client: EpCubeAsyncClient):
-    from epcube_api.models import ModeConfig
-
+async def test_payload_never_omits_a_field_even_from_an_empty_config() -> None:
     full = SwitchModeRequest.from_config(
         ModeConfig.model_validate({"devId": DEV_ID, "workStatus": "1"})
     )
-    complete = SwitchModeRequest.from_config(ModeConfig.model_validate(dict(recorder_mode())))
+    complete = SwitchModeRequest.from_config(ModeConfig.model_validate(dict(MODE)))
     assert set(full.api_dump()) == set(complete.api_dump())
 
 
-def recorder_mode():
-    from .conftest import MODE
-
-    return MODE
-
-
-async def test_active_week_is_coerced_to_strings(client: EpCubeAsyncClient, recorder: Recorder):
+async def test_active_week_is_coerced_to_strings(
+    client: EpCubeAsyncClient, recorder: Recorder
+) -> None:
     config = await client.device.mode(DEV_ID)
     await client.device.set_mode(config, WorkMode.SELF_CONSUMPTION)
     body = recorder.body("device/switchMode")
@@ -180,7 +184,7 @@ async def test_active_week_is_coerced_to_strings(client: EpCubeAsyncClient, reco
     assert body["activeWeekNonWorkDay"] == ["6", "7"]
 
 
-async def test_reserve_change_uses_only_save(client: EpCubeAsyncClient, recorder: Recorder):
+async def test_reserve_change_uses_only_save(client: EpCubeAsyncClient, recorder: Recorder) -> None:
     config = await client.device.mode(DEV_ID)
     await client.device.set_reserve_soc(config, self_consumption=25)
     body = recorder.body("device/switchMode")
@@ -191,22 +195,22 @@ async def test_reserve_change_uses_only_save(client: EpCubeAsyncClient, recorder
 
 async def test_grid_charging_toggle_preserves_the_schedule(
     client: EpCubeAsyncClient, recorder: Recorder
-):
+) -> None:
     config = await client.device.mode(DEV_ID)
-    await client.device.set_grid_charging(config, False)
+    await client.device.set_grid_charging(config, allowed=False)
     body = recorder.body("device/switchMode")
     assert body["allowChargingXiaGrid"] == "0"
     assert body["peakTimeList"] == ["08:00_12:00_0.31"]
 
 
-async def test_with_changes_rejects_unknown_fields(client: EpCubeAsyncClient):
+async def test_with_changes_rejects_unknown_fields(client: EpCubeAsyncClient) -> None:
     config = await client.device.mode(DEV_ID)
     request = SwitchModeRequest.from_config(config)
     with pytest.raises(ValueError, match="unknown switchMode field"):
         request.with_changes(nonsense=1)
 
 
-async def test_with_changes_accepts_either_spelling(client: EpCubeAsyncClient):
+async def test_with_changes_accepts_either_spelling(client: EpCubeAsyncClient) -> None:
     config = await client.device.mode(DEV_ID)
     request = SwitchModeRequest.from_config(config)
     by_alias = request.with_changes(selfConsumptioinReserveSoc="40")
@@ -214,39 +218,37 @@ async def test_with_changes_accepts_either_spelling(client: EpCubeAsyncClient):
     assert by_alias.api_dump() == by_name.api_dump()
 
 
-async def test_from_config_without_a_device_id_is_refused():
-    from epcube_api.models import ModeConfig
-
+async def test_from_config_without_a_device_id_is_refused() -> None:
     with pytest.raises(ValueError, match="no device id"):
         SwitchModeRequest.from_config(ModeConfig())
 
 
-async def test_body_status_401_on_an_http_200_raises(recorder: Recorder):
-    recorder.overrides["user/user/base"] = httpx.Response(
+async def test_body_status_401_on_an_http_200_raises(recorder: Recorder) -> None:
+    recorder.overrides["user/user/base"] = httpx2.Response(
         200, json={"status": 401, "message": "User token expired"}
     )
-    http = httpx.AsyncClient(transport=httpx.MockTransport(recorder.handler))
+    http = httpx2.AsyncClient(transport=httpx2.MockTransport(recorder.handler))
     async with EpCubeAsyncClient(region="US", token="stale", http_client=http) as client:
         with pytest.raises(EpCubeAuthError, match="check the region first"):
             await client.account.base()
 
 
-async def test_plain_http_401_raises(recorder: Recorder):
-    recorder.overrides["user/user/base"] = httpx.Response(401, json={"message": "no"})
-    http = httpx.AsyncClient(transport=httpx.MockTransport(recorder.handler))
+async def test_plain_http_401_raises(recorder: Recorder) -> None:
+    recorder.overrides["user/user/base"] = httpx2.Response(401, json={"message": "no"})
+    http = httpx2.AsyncClient(transport=httpx2.MockTransport(recorder.handler))
     async with EpCubeAsyncClient(token="stale", http_client=http) as client:
         with pytest.raises(EpCubeAuthError):
             await client.account.base()
 
 
-async def test_missing_route_raises_not_found(client: EpCubeAsyncClient):
+async def test_missing_route_raises_not_found(client: EpCubeAsyncClient) -> None:
     with pytest.raises(EpCubeNotFoundError):
         await client.raw.get("device/doesNotExist")
 
 
-async def test_server_error_is_retried_then_raised(recorder: Recorder):
-    recorder.overrides["device/netWorkInfo"] = httpx.Response(500, json={"message": "boom"})
-    http = httpx.AsyncClient(transport=httpx.MockTransport(recorder.handler))
+async def test_server_error_is_retried_then_raised(recorder: Recorder) -> None:
+    recorder.overrides["device/netWorkInfo"] = httpx2.Response(500, json={"message": "boom"})
+    http = httpx2.AsyncClient(transport=httpx2.MockTransport(recorder.handler))
     async with EpCubeAsyncClient(token="t", http_client=http, max_attempts=2) as client:
         with pytest.raises(EpCubeServerError):
             await client.device.network(DEV_ID)
@@ -254,13 +256,14 @@ async def test_server_error_is_retried_then_raised(recorder: Recorder):
     assert len(attempts) == 2
 
 
-async def test_probe_reports_failure_without_raising(client: EpCubeAsyncClient):
+async def test_probe_reports_failure_without_raising(client: EpCubeAsyncClient) -> None:
     ok, detail = await client.probe("device/doesNotExist")
     assert ok is False
+    assert isinstance(detail, str)
     assert "no such route" in detail
 
 
-async def test_snapshot_gathers_every_section(client: EpCubeAsyncClient):
+async def test_snapshot_gathers_every_section(client: EpCubeAsyncClient) -> None:
     snap = await client.snapshot(SN, include_outages=True)
     assert snap.dev_id == DEV_ID
     assert snap.complete, snap.errors
@@ -277,7 +280,9 @@ async def test_snapshot_gathers_every_section(client: EpCubeAsyncClient):
     assert snap.outages[0].minutes == pytest.approx(7.0)
 
 
-async def test_snapshot_config_tier_can_be_skipped(client: EpCubeAsyncClient, recorder: Recorder):
+async def test_snapshot_config_tier_can_be_skipped(
+    client: EpCubeAsyncClient, recorder: Recorder
+) -> None:
     snap = await client.snapshot(SN, include_config=False)
     assert snap.mode is not None
     assert snap.pv is not None
@@ -291,21 +296,21 @@ async def test_snapshot_config_tier_can_be_skipped(client: EpCubeAsyncClient, re
     assert not any(p.endswith(route) for p in paths for route in skipped)
 
 
-async def test_snapshot_prefers_measured_battery_power(client: EpCubeAsyncClient):
+async def test_snapshot_prefers_measured_battery_power(client: EpCubeAsyncClient) -> None:
     snap = await client.snapshot(SN)
     assert snap.battery_power_w == pytest.approx(300.0)
 
 
-async def test_snapshot_falls_back_to_derived_battery_power(client: EpCubeAsyncClient):
+async def test_snapshot_falls_back_to_derived_battery_power(client: EpCubeAsyncClient) -> None:
     snap = await client.snapshot(SN, include_series=False)
     assert snap.battery_power_w == pytest.approx(-187.0)
 
 
-async def test_snapshot_survives_a_failing_supplementary_route(recorder: Recorder):
-    recorder.overrides["device/queryDataElectricityV2"] = httpx.Response(
+async def test_snapshot_survives_a_failing_supplementary_route(recorder: Recorder) -> None:
+    recorder.overrides["device/queryDataElectricityV2"] = httpx2.Response(
         500, json={"message": "slow"}
     )
-    http = httpx.AsyncClient(transport=httpx.MockTransport(recorder.handler))
+    http = httpx2.AsyncClient(transport=httpx2.MockTransport(recorder.handler))
     async with EpCubeAsyncClient(token="t", http_client=http, max_attempts=1) as client:
         snap = await client.snapshot(SN)
     assert snap.live.battery_soc == 86
@@ -313,13 +318,11 @@ async def test_snapshot_survives_a_failing_supplementary_route(recorder: Recorde
     assert "today" in snap.errors
 
 
-async def test_snapshot_survives_an_unparseable_device_list_item(recorder: Recorder):
-    from .conftest import DEVICE_LIST
-
-    recorder.overrides["device/deviceList"] = httpx.Response(
+async def test_snapshot_survives_an_unparseable_device_list_item(recorder: Recorder) -> None:
+    recorder.overrides["device/deviceList"] = httpx2.Response(
         200, json={"status": 200, "data": [DEVICE_LIST[0], {"id": "bad", "workParam": 5}]}
     )
-    http = httpx.AsyncClient(transport=httpx.MockTransport(recorder.handler))
+    http = httpx2.AsyncClient(transport=httpx2.MockTransport(recorder.handler))
     async with EpCubeAsyncClient(token="t", http_client=http) as client:
         snap = await client.snapshot(SN)
     assert snap.live.battery_soc == 86
@@ -335,15 +338,11 @@ async def test_snapshot_today_follows_the_plant_zone(
     monkeypatch: pytest.MonkeyPatch,
     tz: str | None,
     expected: str,
-):
-    import epcube_api.client as client_module
-
-    from .conftest import LIVE
-
+) -> None:
     data = {k: v for k, v in LIVE.items() if k != "fromTimeZone"}
     if tz is not None:
         data["fromTimeZone"] = tz
-    recorder.overrides["device/homeDeviceInfo"] = httpx.Response(
+    recorder.overrides["device/homeDeviceInfo"] = httpx2.Response(
         200, json={"status": 200, "data": data}
     )
 
@@ -355,18 +354,18 @@ async def test_snapshot_today_follows_the_plant_zone(
             return instant.astimezone(tz) if tz else instant.replace(tzinfo=None)
 
     monkeypatch.setattr(client_module, "datetime", FixedDatetime)
-    http = httpx.AsyncClient(transport=httpx.MockTransport(recorder.handler))
+    http = httpx2.AsyncClient(transport=httpx2.MockTransport(recorder.handler))
     async with EpCubeAsyncClient(token="t", http_client=http) as client:
         await client.snapshot(SN, include_totals=False)
     assert recorder.sent("queryDataGraphV2").url.params["queryDateStr"] == expected
 
 
-async def test_snapshot_resolves_the_serial_from_the_account(client: EpCubeAsyncClient):
+async def test_snapshot_resolves_the_serial_from_the_account(client: EpCubeAsyncClient) -> None:
     snap = await client.snapshot()
     assert snap.dev_id == DEV_ID
 
 
-async def test_battery_power_is_positive_when_charging(client: EpCubeAsyncClient):
+async def test_battery_power_is_positive_when_charging(client: EpCubeAsyncClient) -> None:
     series = await client.data.series(DEV_ID, Scope.DAY, date(2026, 9, 2))
     latest = series.latest()
     assert latest is not None
@@ -375,14 +374,14 @@ async def test_battery_power_is_positive_when_charging(client: EpCubeAsyncClient
     assert reading.battery_power_w == pytest.approx(300.0)
 
 
-async def test_snapshot_prefers_a_trustworthy_solar_source(client: EpCubeAsyncClient):
+async def test_snapshot_prefers_a_trustworthy_solar_source(client: EpCubeAsyncClient) -> None:
     snap = await client.snapshot(SN)
     assert snap.solar_power_source == "series"
     assert snap.solar_power_w == pytest.approx(610.0)
     assert snap.live.solar_power == 51.0
 
 
-async def test_solar_falls_back_to_pv_strings_without_a_series(client: EpCubeAsyncClient):
+async def test_solar_falls_back_to_pv_strings_without_a_series(client: EpCubeAsyncClient) -> None:
     snap = await client.snapshot(SN, include_series=False)
     assert snap.solar_power_source == "pv_strings"
     assert snap.solar_power_w == pytest.approx(610.0)

@@ -14,7 +14,6 @@ PLATFORMS: list[Platform] = [
 ]
 
 CONF_REGION = "region"
-CONF_TOKEN = "token"
 CONF_SN = "sn"
 CONF_DEVICE_ID = "device_id"
 

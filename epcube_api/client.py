@@ -2,11 +2,8 @@ from __future__ import annotations
 
 import asyncio
 from datetime import date, datetime
-from types import TracebackType
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self, Unpack
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-
-import httpx
 
 from .const import (
     DEFAULT_CONNECT_TIMEOUT,
@@ -28,14 +25,22 @@ from .endpoints import (
 )
 from .endpoints.base import EndpointGroup
 from .exceptions import EpCubeAPIError, EpCubeError
-from .models import LiveSnapshot
 from .models.snapshot import Snapshot
 from .transport import (
     AsyncTransport,
     CallRecord,
     TransportConfig,
+    TransportOptions,
     redact,
 )
+
+if TYPE_CHECKING:
+    from types import TracebackType
+
+    import httpx2
+
+    from .models import LiveSnapshot
+    from .models.base import JSON
 
 
 def _plant_today(live: LiveSnapshot) -> date:
@@ -48,10 +53,10 @@ def _plant_today(live: LiveSnapshot) -> date:
 
 
 class RawEndpoints(EndpointGroup):
-    async def get(self, path: str, **params: Any) -> Any:
+    async def get(self, path: str, **params: JSON) -> JSON:
         return await self._get(path, **params)
 
-    async def post(self, path: str, body: dict[str, Any] | None = None, **params: Any) -> Any:
+    async def post(self, path: str, body: dict[str, JSON] | None = None, **params: JSON) -> JSON:
         return await self._post(path, body, **params)
 
 
@@ -63,16 +68,18 @@ class EpCubeAsyncClient:
         region: Region | str = Region.EU,
         token: str | None = None,
         *,
-        timeout: float = DEFAULT_TIMEOUT,
-        connect_timeout: float = DEFAULT_CONNECT_TIMEOUT,
-        max_attempts: int = DEFAULT_MAX_ATTEMPTS,
-        language: str = DEFAULT_LANGUAGE,
-        http_client: httpx.AsyncClient | None = None,
+        http_client: httpx2.AsyncClient | None = None,
+        **options: Unpack[TransportOptions],
     ) -> None:
-        self._transport = AsyncTransport(
-            self._config(region, token, timeout, connect_timeout, max_attempts, language),
-            http_client,
+        config = TransportConfig(
+            region=Region.parse(region),
+            token=token,
+            timeout=options.get("timeout", DEFAULT_TIMEOUT),
+            connect_timeout=options.get("connect_timeout", DEFAULT_CONNECT_TIMEOUT),
+            max_attempts=options.get("max_attempts", DEFAULT_MAX_ATTEMPTS),
+            language=options.get("language", DEFAULT_LANGUAGE),
         )
+        self._transport = AsyncTransport(config, http_client)
         self.account = AccountEndpoints(self._transport)
         self.device = DeviceEndpoints(self._transport)
         self.data = DataEndpoints(self._transport)
@@ -82,24 +89,6 @@ class EpCubeAsyncClient:
         self.messages = MessageEndpoints(self._transport)
         self.support = SupportEndpoints(self._transport)
         self.raw = RawEndpoints(self._transport)
-
-    @staticmethod
-    def _config(
-        region: Region | str,
-        token: str | None,
-        timeout: float,
-        connect_timeout: float,
-        max_attempts: int,
-        language: str,
-    ) -> TransportConfig:
-        return TransportConfig(
-            region=Region.parse(region),
-            token=token,
-            timeout=timeout,
-            connect_timeout=connect_timeout,
-            max_attempts=max_attempts,
-            language=language,
-        )
 
     @property
     def region(self) -> Region:
@@ -125,7 +114,7 @@ class EpCubeAsyncClient:
         return f"{type(self).__name__}(region={self.region.value}, token={redact(self.token)})"
 
     async def login(self, username: str, password: str, *, attempts: int = 5) -> str:
-        from .auth import async_login
+        from .auth import async_login  # noqa: PLC0415
 
         token = await async_login(self, username, password, attempts=attempts)
         self.token = token
@@ -136,10 +125,12 @@ class EpCubeAsyncClient:
             account = await self.account.base()
             sn = account.def_dev_sg_sn
             if not sn:
-                raise EpCubeError("account reports no default plant serial; pass sn=")
+                msg = "account reports no default plant serial; pass sn="
+                raise EpCubeError(msg)
         live = await self.device.home_info(sn)
         if not live.dev_id:
-            raise EpCubeError("homeDeviceInfo returned no devId")
+            msg = "homeDeviceInfo returned no devId"
+            raise EpCubeError(msg)
         return sn, live.dev_id, live
 
     async def snapshot(
@@ -189,7 +180,7 @@ class EpCubeAsyncClient:
 
         return Snapshot(dev_id=dev_id, live=live, errors=errors, **values)
 
-    async def probe(self, path: str, **params: Any) -> tuple[bool, Any]:
+    async def probe(self, path: str, **params: JSON) -> tuple[bool, JSON]:
         try:
             return True, await self.raw.get(path, **params)
         except EpCubeAPIError as exc:

@@ -9,7 +9,7 @@ from epcube_api.const import DayType, SystemStatus
 from epcube_api.registry import ROUTES, Verified, by_group, coverage
 
 
-def test_region_parsing_and_urls():
+def test_region_parsing_and_urls() -> None:
     assert Region.parse("eu") is Region.EU
     assert Region.parse(Region.JP) is Region.JP
     assert "epcube-monitoring" in Region.US.base_url
@@ -17,7 +17,7 @@ def test_region_parsing_and_urls():
         Region.parse("nowhere")
 
 
-def test_scope_date_formats_and_granularity():
+def test_scope_date_formats_and_granularity() -> None:
     when = date(2026, 9, 2)
     assert Scope.DAY.format_date(when) == "2026-09-02"
     assert Scope.MONTH.format_date(when) == "2026-09"
@@ -27,18 +27,18 @@ def test_scope_date_formats_and_granularity():
     assert Scope.LIFETIME.series_granularity == "one year"
 
 
-def test_work_mode_labels():
+def test_work_mode_labels() -> None:
     assert WorkMode.SELF_CONSUMPTION.label == "Self-consumption"
     assert WorkMode.TIME_OF_USE.label == "Time of Use"
     assert WorkMode.BACKUP.label == "Backup"
 
 
-def test_status_enums_exist():
+def test_status_enums_exist() -> None:
     assert SystemStatus.ONLINE == 4
     assert DayType.WORKDAY == 1
 
 
-def test_registry_lookup_and_coverage():
+def test_registry_lookup_and_coverage() -> None:
     stats = coverage()
     assert stats["total"] == len(ROUTES)
     assert 0 < stats["wrapped"] <= stats["total"]
@@ -54,7 +54,7 @@ def test_registry_lookup_and_coverage():
     assert all(r.group == "device" for r in groups["device"])
 
 
-def test_api_error_without_a_path_or_status():
+def test_api_error_without_a_path_or_status() -> None:
     bare = EpCubeAPIError("something went wrong")
     assert str(bare) == "something went wrong"
     with_path = EpCubeAPIError("nope", path="device/x")

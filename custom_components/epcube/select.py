@@ -1,18 +1,21 @@
 from __future__ import annotations
 
-from typing import override
+from typing import TYPE_CHECKING, override
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from epcube_api import ModeConfig, WorkMode
 
 from .const import DOMAIN
-from .coordinator import EpCubeConfigEntry, EpCubeCoordinator
 from .entity import EpCubeEntity
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.entity_platform import AddEntitiesCallback
+
+    from .coordinator import EpCubeConfigEntry, EpCubeCoordinator
 
 OPTIONS: dict[str, WorkMode] = {
     "self_consumption": WorkMode.SELF_CONSUMPTION,
@@ -23,7 +26,7 @@ BY_MODE = {mode: slug for slug, mode in OPTIONS.items()}
 
 
 async def async_setup_entry(
-    hass: HomeAssistant,
+    _hass: HomeAssistant,
     entry: EpCubeConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:

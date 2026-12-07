@@ -1,12 +1,16 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.diagnostics import async_redact_data
-from homeassistant.core import HomeAssistant
+from homeassistant.const import CONF_TOKEN
 
-from .const import CONF_DEVICE_ID, CONF_SN, CONF_TOKEN
-from .coordinator import EpCubeConfigEntry
+from .const import CONF_DEVICE_ID, CONF_SN
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+
+    from .coordinator import EpCubeConfigEntry
 
 # The API returns owner PII; redact it so a downloaded file is safe to attach to a report.
 REDACT = {
@@ -39,7 +43,7 @@ REDACT = {
 
 
 async def async_get_config_entry_diagnostics(
-    hass: HomeAssistant, entry: EpCubeConfigEntry
+    _hass: HomeAssistant, entry: EpCubeConfigEntry
 ) -> dict[str, Any]:
     coordinator = entry.runtime_data
     snapshot = coordinator.data

@@ -2,9 +2,10 @@
 
 ## The verification bar
 
-"Done" has one definition: everything [`scripts/verify.sh`](../scripts/verify.sh)
-runs. The pre-commit hook and CI both call that script, so it cannot mean two
-different things.
+"Done" has one definition: everything [`scripts/verify.sh`](../../scripts/verify.sh)
+runs. CI calls that script, and the lefthook hooks run the same steps split
+between commit and push ([Local development](local-development.md#git-hooks)),
+so it cannot mean two different things.
 
 ```sh
 sh scripts/verify.sh
@@ -13,16 +14,19 @@ sh scripts/verify.sh
 | Step | Tool | Catches |
 | --- | --- | --- |
 | `check-secrets` | zero-dependency scan | credentials about to be committed |
-| `check-invariants` | `scripts/check-invariants.py` | files over 400 lines, docstrings, comment blocks, more than 2 comments in a file, any comment in CI config, em dashes anywhere |
-| `lint` | `ruff check` + `ruff format --check` | style, import order, common bugs |
+| `check-invariants` | `scripts/check-invariants.py` | em and en dashes anywhere, files over 400 lines, docstrings, comment blocks, more than 2 comments in a file, any comment in configs (`*.toml`, root `*.yml`, `.github/`), a non-empty `__init__.py` outside the public surface, a stale catalog in `AGENTS.md` |
+| `lint` | `ruff check` + `ruff format --check` | style, import order, common bugs (`select = ["ALL"]`) |
 | `types` | `pyrefly`, strict preset | wrong types, bad overrides, misuse of the Home Assistant API |
-| `test` | `pytest` | behaviour, at **100% statement and branch coverage** |
+| `deps` | `lint-imports` | an import that crosses a layer ([ADR 0007](../decisions/0007-import-layers.md)) |
+| `unused` | `scripts/check-unused.py` (vulture) | dead functions, classes and variables; Home Assistant hooks, pydantic fields and API enum members are exempt |
+| `dupes` | `pylint` duplicate-code | copy-pasted blocks of six lines or more |
+| `test` | `pytest` | behaviour, at **100% statement and branch coverage**, every warning an error |
 
 Coverage is part of the bar rather than an optional extra. `epcube_api` is the
 only thing between Home Assistant and an undocumented API, and an untested
-branch there fails quietly on someone's battery. `--cov-fail-under=100` in
+branch there fails quietly on someone's battery. `fail_under = 100` in
 `pyproject.toml` enforces it, branch coverage included, so a new `if` without a
-test for both sides fails the commit.
+test for both sides fails the push and CI.
 
 Two exclusions, both deliberate: the `if __name__ == "__main__"` console-script
 guard, and `if TYPE_CHECKING` import blocks. Neither runs under test.
@@ -36,13 +40,15 @@ Reaching 100% found four real bugs that nothing else had:
   unhandled
 - `SwitchModeRequest.api_dump` restated its base rather than calling it
 
-CI adds two checks the Python toolchain cannot do: **hassfest** (manifest and
-translation validity) on every change, and **HACS validation** (that the
-published release is installable) once a release exists.
+CI adds checks the Python toolchain cannot do: **hassfest** (manifest and
+translation validity), **trivy** (vulnerable dependencies, secrets,
+misconfiguration) and **semgrep** (static analysis) on every change, and
+**HACS validation** (that the published release is installable) once a release
+exists ([Releasing](releasing.md#ci)).
 
 ## The offline suite
 
-`tests/` runs the real client against `httpx.MockTransport`. No network, no
+`tests/` runs the real client against `httpx2.MockTransport`. No network, no
 credentials, no recorded cassettes to rot. The fixtures are written by hand from
 observed payloads.
 
@@ -83,7 +89,7 @@ uv run epcube probe device/getAssetData --param devId=1234
 ```
 
 `epcube probe` is for routes with no wrapper yet; see
-[api-endpoints.md](api-endpoints.md). A 404 means the route does not exist; a 500
+[API endpoints](../architecture/api-endpoints.md). A 404 means the route does not exist; a 500
 usually means it does exist and the parameters are wrong.
 
 ## The integration, in a real Home Assistant

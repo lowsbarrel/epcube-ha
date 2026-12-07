@@ -1,20 +1,23 @@
 from __future__ import annotations
 
-from typing import Any, override
+from typing import TYPE_CHECKING, Any, override
 
 from homeassistant.components.switch import SwitchDeviceClass, SwitchEntity
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
-from .coordinator import EpCubeConfigEntry, EpCubeCoordinator
 from .entity import EpCubeEntity
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.entity_platform import AddEntitiesCallback
+
+    from .coordinator import EpCubeConfigEntry, EpCubeCoordinator
 
 
 async def async_setup_entry(
-    hass: HomeAssistant,
+    _hass: HomeAssistant,
     entry: EpCubeConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
@@ -42,15 +45,15 @@ class EpCubeGridChargingSwitch(EpCubeSwitchEntity):
 
     @override
     async def async_turn_on(self, **kwargs: Any) -> None:
-        await self._set(True)
+        await self._set(allowed=True)
 
     @override
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._set(False)
+        await self._set(allowed=False)
 
-    async def _set(self, allowed: bool) -> None:
+    async def _set(self, *, allowed: bool) -> None:
         await self.coordinator.async_write(
-            lambda config: self.coordinator.client.device.set_grid_charging(config, allowed)
+            lambda config: self.coordinator.client.device.set_grid_charging(config, allowed=allowed)
         )
 
         # Some devices accept this write with HTTP 200 but keep the old value, so read back.

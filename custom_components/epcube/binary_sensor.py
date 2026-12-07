@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import override
+from typing import TYPE_CHECKING, override
 
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
@@ -10,13 +10,16 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntityDescription,
 )
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from epcube_api import Snapshot
 
-from .coordinator import EpCubeConfigEntry, EpCubeCoordinator
 from .entity import EpCubeEntity
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.entity_platform import AddEntitiesCallback
+
+    from .coordinator import EpCubeConfigEntry, EpCubeCoordinator
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -57,7 +60,7 @@ BINARY_SENSORS: tuple[EpCubeBinaryDescription, ...] = (
 
 
 async def async_setup_entry(
-    hass: HomeAssistant,
+    _hass: HomeAssistant,
     entry: EpCubeConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:

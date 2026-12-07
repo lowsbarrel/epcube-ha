@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from time import monotonic
-from typing import Any, override
+from typing import TYPE_CHECKING, Any, override
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.const import CONF_TOKEN
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.httpx_client import get_async_client
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -30,7 +29,6 @@ from .const import (
     CONF_SCAN_INTERVAL,
     CONF_SN,
     CONF_STATISTICS_INTERVAL,
-    CONF_TOKEN,
     DEFAULT_ENABLE_SERIES,
     DEFAULT_ENABLE_STATISTICS,
     DEFAULT_SCAN_INTERVAL,
@@ -38,6 +36,11 @@ from .const import (
     DOMAIN,
 )
 from .override import OverrideManager
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -104,7 +107,7 @@ class EpCubeCoordinator(DataUpdateCoordinator[Snapshot]):
 
         if heavy_due:
             self._last_heavy = monotonic()
-        self._carry_slow_sections(snapshot, heavy_due)
+        self._carry_slow_sections(snapshot, heavy_due=heavy_due)
         self.battery_energy.update(snapshot.live.battery_current_electricity)
 
         if snapshot.errors:
@@ -115,7 +118,7 @@ class EpCubeCoordinator(DataUpdateCoordinator[Snapshot]):
             )
         return snapshot
 
-    def _carry_slow_sections(self, snapshot: Snapshot, heavy_due: bool) -> None:
+    def _carry_slow_sections(self, snapshot: Snapshot, *, heavy_due: bool) -> None:
         for name in _SLOW_SECTIONS:
             if heavy_due and name not in snapshot.errors:
                 self._slow_cache[name] = getattr(snapshot, name)

@@ -4,9 +4,10 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from http import HTTPStatus
+from typing import TYPE_CHECKING, Any, TypedDict
 
-import httpx
+import httpx2
 
 from .const import (
     DEFAULT_BACKOFF,
@@ -30,7 +31,11 @@ from .exceptions import (
     EpCubeTimeoutError,
 )
 
+if TYPE_CHECKING:
+    from .models.base import JSON
+
 _LOGGER = logging.getLogger(__name__)
+_REDACT_MIN_CHARS = 12
 
 
 def normalize_token(token: str | None) -> str | None:
@@ -44,7 +49,7 @@ def redact(token: str | None) -> str:
     if not token:
         return "<none>"
     body = token.removeprefix("Bearer ")
-    if len(body) <= 12:
+    if len(body) <= _REDACT_MIN_CHARS:
         return "Bearer ***"
     return f"Bearer {body[:6]}…{body[-4:]} ({len(body)} chars)"
 
@@ -87,11 +92,18 @@ class TransportConfig:
     history_limit: int = 200
 
 
+class TransportOptions(TypedDict, total=False):
+    timeout: float
+    connect_timeout: float
+    max_attempts: int
+    language: str
+
+
 class AsyncTransport:
     def __init__(
         self,
         config: TransportConfig,
-        client: httpx.AsyncClient | None = None,
+        client: httpx2.AsyncClient | None = None,
     ) -> None:
         self.config = config
         self.config.token = normalize_token(config.token)
@@ -131,8 +143,9 @@ class AsyncTransport:
             headers["content-type"] = "application/json"
         if request.auth:
             if not self.config.token:
+                msg = "no token: call login(), or construct the client with token="
                 raise EpCubeAuthError(
-                    "no token: call login(), or construct the client with token=",
+                    msg,
                     path=request.path,
                 )
             headers["authorization"] = self.config.token
@@ -144,19 +157,22 @@ class AsyncTransport:
             return None
         return {k: v for k, v in params.items() if v is not None}
 
-    def _process(self, response: httpx.Response, request: Request) -> tuple[Any, int | None]:
+    def _process(self, response: httpx2.Response, request: Request) -> tuple[JSON, int | None]:
         http_status = response.status_code
         path = request.path
 
-        if http_status >= 400:
+        if http_status >= HTTPStatus.BAD_REQUEST:
             raise self._map_status(http_status, path, response.text[:300], http_status=http_status)
 
         try:
             envelope = response.json()
         except ValueError:
-            raise EpCubeResponseError(
+            msg = (
                 f"expected JSON, got {response.headers.get('content-type')!r}: "
-                f"{response.text[:200]}",
+                f"{response.text[:200]}"
+            )
+            raise EpCubeResponseError(
+                msg,
                 path=path,
             ) from None
 
@@ -171,7 +187,7 @@ class AsyncTransport:
             except TypeError, ValueError:
                 api_status = None
 
-        if api_status is not None and api_status != 200:
+        if api_status is not None and api_status != HTTPStatus.OK:
             message = envelope.get("message") or "request rejected"
             raise self._map_status(
                 api_status, path, message, http_status=http_status, api_status=api_status
@@ -190,19 +206,19 @@ class AsyncTransport:
     ) -> EpCubeAPIError:
         kind: type[EpCubeAPIError] = EpCubeAPIError
         text = f"request failed: {message}"
-        if code == 401:
+        if code == HTTPStatus.UNAUTHORIZED:
             kind = EpCubeAuthError
             text = (
                 f"token rejected: {message}. A token issued for a different region "
                 f"fails exactly like an expired one - check the region first"
             )
-        elif code == 403:
+        elif code == HTTPStatus.FORBIDDEN:
             kind, text = EpCubeForbiddenError, f"access denied: {message}"
-        elif code == 404:
+        elif code == HTTPStatus.NOT_FOUND:
             kind, text = EpCubeNotFoundError, f"no such route: {message}"
-        elif code == 429:
+        elif code == HTTPStatus.TOO_MANY_REQUESTS:
             kind, text = EpCubeRateLimitError, f"rate limited: {message}"
-        elif code >= 500:
+        elif code >= HTTPStatus.INTERNAL_SERVER_ERROR:
             kind = EpCubeServerError
             text = (
                 f"server error: {message}. Several routes answer a malformed "
@@ -227,20 +243,20 @@ class AsyncTransport:
 
     @staticmethod
     def _wrap_transport_error(exc: Exception, path: str) -> EpCubeConnectionError:
-        if isinstance(exc, httpx.TimeoutException):
+        if isinstance(exc, httpx2.TimeoutException):
             return EpCubeTimeoutError(f"{path}: timed out")
         return EpCubeConnectionError(f"{path}: {exc}")
 
-    def _timeout(self) -> httpx.Timeout:
-        return httpx.Timeout(self.config.timeout, connect=self.config.connect_timeout)
+    def _timeout(self) -> httpx2.Timeout:
+        return httpx2.Timeout(self.config.timeout, connect=self.config.connect_timeout)
 
     @property
-    def client(self) -> httpx.AsyncClient:
+    def client(self) -> httpx2.AsyncClient:
         if self._client is None:
-            self._client = httpx.AsyncClient(timeout=self._timeout())
+            self._client = httpx2.AsyncClient(timeout=self._timeout())
         return self._client
 
-    async def request(self, request: Request) -> Any:
+    async def request(self, request: Request) -> JSON:
         started = time.perf_counter()
         attempt = 0
         last_error: Exception | None = None
@@ -260,7 +276,7 @@ class AsyncTransport:
                 )
                 http_status = response.status_code
                 data, api_status = self._process(response, request)
-            except httpx.HTTPError as exc:
+            except httpx2.HTTPError as exc:
                 last_error = self._wrap_transport_error(exc, request.path)
             except EpCubeAPIError as exc:
                 last_error = exc

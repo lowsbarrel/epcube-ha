@@ -7,7 +7,7 @@ Cube API, and a Home Assistant integration that knows nothing else.
 .
 ├── epcube_api/                the client - usable without Home Assistant
 │   ├── const.py               regions, enums, timeouts, the app user agent
-│   ├── transport.py           httpx, retries, both of the API's error layers
+│   ├── transport.py           httpx2, retries, both of the API's error layers
 │   ├── exceptions.py          the error hierarchy
 │   ├── auth.py                the login CAPTCHA solver
 │   ├── registry.py            every discovered route + its coverage
@@ -16,7 +16,7 @@ Cube API, and a Home Assistant integration that knows nothing else.
 │   └── endpoints/             one module per area of the API
 ├── custom_components/epcube/  the Home Assistant integration
 ├── scripts/                   verify.sh (the 'done' bar), check-invariants.py, release bundling
-└── tests/                     offline suite over httpx.MockTransport
+└── tests/                     offline suite over httpx2.MockTransport
 ```
 
 ## Why the client is async-only
@@ -65,7 +65,7 @@ this to default". A partial body wipes the tariff calendar and both reserve
 levels.
 
 So the payload is a model, not a dict. `SwitchModeRequest` declares every field
-the endpoint understands, serialises with `exclude_none=False`, and is built by
+the endpoint understands, each with a non-`None` default, and is built by
 `from_config()` from a fresh `ModeConfig` read. Changing one setting is
 `.with_changes(...)`, which carries the rest through untouched. A partial payload
 is not expressible.

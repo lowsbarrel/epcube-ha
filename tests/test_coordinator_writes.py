@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import asyncio
+from typing import TYPE_CHECKING
 
-import pytest
-
-from custom_components.epcube.coordinator import EpCubeCoordinator
 from epcube_api import ModeConfig
 
-from .conftest import Recorder
+if TYPE_CHECKING:
+    import pytest
+
+    from custom_components.epcube.coordinator import EpCubeCoordinator
+
+    from .conftest import Recorder
 
 
 def _mode_reads(recorder: Recorder) -> int:
@@ -16,7 +19,7 @@ def _mode_reads(recorder: Recorder) -> int:
 
 async def test_each_write_reads_the_mode_fresh_and_refreshes(
     coordinator: EpCubeCoordinator, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
-):
+) -> None:
     before = _mode_reads(recorder)
     refreshed: list[int] = []
 
@@ -36,16 +39,16 @@ async def test_each_write_reads_the_mode_fresh_and_refreshes(
 
 async def test_a_second_write_reads_only_after_the_first_finishes(
     coordinator: EpCubeCoordinator, recorder: Recorder
-):
+) -> None:
     before = _mode_reads(recorder)
     entered = asyncio.Event()
     release = asyncio.Event()
 
-    async def first(config: ModeConfig) -> None:
+    async def first(_config: ModeConfig) -> None:
         entered.set()
         await release.wait()
 
-    async def second(config: ModeConfig) -> None:
+    async def second(_config: ModeConfig) -> None:
         pass
 
     task1 = asyncio.create_task(coordinator.async_write(first))
