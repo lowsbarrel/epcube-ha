@@ -104,7 +104,7 @@ def test_status_reports_the_solar_source_consistently(capsys: pytest.CaptureFixt
     out = capsys.readouterr().out
     summary = next(line for line in out.splitlines() if "SoC" in line)
     detail = next(line for line in out.splitlines() if line.strip().startswith("solar "))
-    assert "610" in summary  # from the series, not live.solar_power (51)
+    assert "610" in summary  # from the series, not live.solar_power (510)
     assert "610" in detail
     assert "(series)" in detail
 

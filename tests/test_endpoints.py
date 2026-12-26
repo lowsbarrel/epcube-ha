@@ -308,7 +308,7 @@ async def test_solar_source_falls_back_to_live_when_pv_is_idle() -> None:
         pv=PvStrings(strings=[PvString(index=1, voltage=0.0, current=0.0)]),
     )
     assert snap.solar_power_source == "live"
-    assert snap.solar_power_w == 42
+    assert snap.solar_power_w == 420
 
 
 async def test_mode_config_without_a_device_id_is_refused(client: EpCubeAsyncClient) -> None:

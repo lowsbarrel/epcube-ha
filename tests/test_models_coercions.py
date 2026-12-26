@@ -23,7 +23,7 @@ from epcube_api import LiveSnapshot, ModeConfig
     ],
 )
 def test_float_coercion(raw: object, expected: float | None) -> None:
-    assert LiveSnapshot.model_validate({"solarPower": raw}).solar_power == expected
+    assert LiveSnapshot.model_validate({"solarElectricity": raw}).solar_electricity == expected
 
 
 @pytest.mark.parametrize(
@@ -96,7 +96,7 @@ def test_int_coercion_of_nonsense_is_none() -> None:
 def test_api_dump_uses_the_wire_names() -> None:
     dumped = LiveSnapshot.model_validate({"devId": "1", "backUpPower": 5}).api_dump()
     assert dumped["devId"] == "1"
-    assert dumped["backUpPower"] == 5.0
+    assert dumped["backUpPower"] == 50.0
 
 
 def test_unusable_container_values_coerce_to_none() -> None:

@@ -3,37 +3,46 @@ from __future__ import annotations
 from pydantic import Field
 
 from ..const import WorkMode
-from .base import ApiBool, ApiDateTime, ApiFloat, ApiInt, ApiStr, EpCubeModel, to_int_enum
+from .base import (
+    ApiBool,
+    ApiDateTime,
+    ApiDekawatts,
+    ApiFloat,
+    ApiInt,
+    ApiStr,
+    EpCubeModel,
+    to_int_enum,
+)
 
 
 class LiveSnapshot(EpCubeModel):
-    # power is watts, energy is kWh, state of charge is a whole percent
+    # this endpoint sends power in tens of watts; fields hold watts, energy is kWh
     dev_id: ApiStr = None
 
-    solar_power: ApiFloat = None
-    grid_power: ApiFloat = None
-    back_up_power: ApiFloat = Field(default=None, alias="backUpPower")
-    non_back_up_power: ApiFloat = Field(default=None, alias="nonBackUpPower")
-    ev_power: ApiFloat = None
-    generator_power: ApiFloat = None
+    solar_power: ApiDekawatts = None
+    grid_power: ApiDekawatts = None
+    back_up_power: ApiDekawatts = Field(default=None, alias="backUpPower")
+    non_back_up_power: ApiDekawatts = Field(default=None, alias="nonBackUpPower")
+    ev_power: ApiDekawatts = None
+    generator_power: ApiDekawatts = None
 
-    grid_total_power: ApiFloat = None
-    grid_half_power: ApiFloat = None
-    solar_ac_power: ApiFloat = None
-    solar_dc_power: ApiFloat = None
+    grid_total_power: ApiDekawatts = None
+    grid_half_power: ApiDekawatts = None
+    solar_ac_power: ApiDekawatts = None
+    solar_dc_power: ApiDekawatts = None
 
-    solar_flow: ApiFloat = None
-    back_up_flow_power: ApiFloat = Field(default=None, alias="backUpFlowPower")
-    non_back_up_flow_power: ApiFloat = Field(default=None, alias="nonBackUpFlowPower")
-    ev_flow_power: ApiFloat = None
-    generator_flow_power: ApiFloat = None
+    solar_flow: ApiDekawatts = None
+    back_up_flow_power: ApiDekawatts = Field(default=None, alias="backUpFlowPower")
+    non_back_up_flow_power: ApiDekawatts = Field(default=None, alias="nonBackUpFlowPower")
+    ev_flow_power: ApiDekawatts = None
+    generator_flow_power: ApiDekawatts = None
 
-    grid_power_a: ApiFloat = None
-    grid_power_b: ApiFloat = None
-    grid_power_c: ApiFloat = None
-    back_up_power_a: ApiFloat = Field(default=None, alias="backUpPowerA")
-    back_up_power_b: ApiFloat = Field(default=None, alias="backUpPowerB")
-    back_up_power_c: ApiFloat = Field(default=None, alias="backUpPowerC")
+    grid_power_a: ApiDekawatts = None
+    grid_power_b: ApiDekawatts = None
+    grid_power_c: ApiDekawatts = None
+    back_up_power_a: ApiDekawatts = Field(default=None, alias="backUpPowerA")
+    back_up_power_b: ApiDekawatts = Field(default=None, alias="backUpPowerB")
+    back_up_power_c: ApiDekawatts = Field(default=None, alias="backUpPowerC")
 
     battery_soc: ApiInt = None
     battery_current_electricity: ApiFloat = None

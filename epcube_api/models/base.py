@@ -39,6 +39,11 @@ def _to_float(value: object) -> float | None:
     return None
 
 
+def _dekawatts_to_watts(value: object) -> float | None:
+    result = _to_float(value)
+    return None if result is None else result * 10
+
+
 def _to_int(value: object) -> int | None:
     result = _to_float(value)
     return None if result is None else int(result)
@@ -113,6 +118,7 @@ def to_int_enum[E: IntEnum](kind: type[E], raw: str | int | None) -> E | None:
 
 
 ApiFloat = Annotated[float | None, BeforeValidator(_to_float)]
+ApiDekawatts = Annotated[float | None, BeforeValidator(_dekawatts_to_watts)]
 ApiInt = Annotated[int | None, BeforeValidator(_to_int)]
 ApiBool = Annotated[bool | None, BeforeValidator(_to_bool)]
 ApiStr = Annotated[str | None, BeforeValidator(_to_str)]
