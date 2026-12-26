@@ -303,7 +303,7 @@ async def test_snapshot_prefers_measured_battery_power(client: EpCubeAsyncClient
 
 async def test_snapshot_falls_back_to_derived_battery_power(client: EpCubeAsyncClient) -> None:
     snap = await client.snapshot(SN, include_series=False)
-    assert snap.battery_power_w == pytest.approx(-187.0)
+    assert snap.battery_power_w == pytest.approx(-1870.0)
 
 
 async def test_snapshot_survives_a_failing_supplementary_route(recorder: Recorder) -> None:
@@ -378,7 +378,7 @@ async def test_snapshot_prefers_a_trustworthy_solar_source(client: EpCubeAsyncCl
     snap = await client.snapshot(SN)
     assert snap.solar_power_source == "series"
     assert snap.solar_power_w == pytest.approx(610.0)
-    assert snap.live.solar_power == 51.0
+    assert snap.live.solar_power == 510.0
 
 
 async def test_solar_falls_back_to_pv_strings_without_a_series(client: EpCubeAsyncClient) -> None:

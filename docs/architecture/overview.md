@@ -114,7 +114,7 @@ exposes which one it used in a `source` attribute:
 | Value | Preferred | Fallback | Why |
 | --- | --- | --- | --- |
 | Battery power | the series, which reports it directly | derived from solar + grid − load | the derived value carries sampling noise; the live endpoint has no battery power field at all |
-| Solar power | the series, then the per-string endpoint | `live.solar_power` | on a live system `live.solar_power` read 49 W while the strings read 1052 W and the series read 1.05 kW for the same fresh timestamp, and the latter two agree exactly |
+| Solar power | the series, then the per-string endpoint | `live.solar_power` | the series and the strings agree with each other; one early live sample came to 490 W while both read about 1050 W |
 
 ### Sign convention
 
@@ -131,9 +131,12 @@ direction, **positive = charging**, so `SeriesReading.battery_power_w` negates
 the raw field and `LiveSnapshot.battery_power` (a derivation) already matches.
 Only `SeriesReading.battery_power` carries the raw value.
 
-Units differ by endpoint as well: the live snapshot reports power in watts, the
-series in kilowatts. `SeriesReading` keeps the kW fields as sent and adds `*_w`
-accessors such as `battery_power_w`.
+Units differ by endpoint as well: `homeDeviceInfo` sends power in tens of watts,
+the series in kilowatts. For the same instant the live read returned
+`backUpPower: 224` and the series `2.24`; over ten days the two kept a ratio of
+exactly 10 for both load and grid. `LiveSnapshot` therefore converts its power
+fields to watts while parsing (`ApiDekawatts`), whereas `SeriesReading` keeps the
+kW fields as sent and adds `*_w` accessors such as `battery_power_w`.
 
 ## Where the route list came from
 
